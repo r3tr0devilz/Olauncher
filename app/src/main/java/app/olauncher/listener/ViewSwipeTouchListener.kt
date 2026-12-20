@@ -23,6 +23,11 @@ internal open class ViewSwipeTouchListener(c: Context?, v: View) : OnTouchListen
         when (motionEvent.action) {
             MotionEvent.ACTION_DOWN -> view.isPressed = true
             MotionEvent.ACTION_UP -> view.isPressed = false
+            // The home pager took over this touch (page swipe): drop any pending long press
+            MotionEvent.ACTION_CANCEL -> {
+                view.isPressed = false
+                longPressOn = false
+            }
         }
         return gestureDetector.onTouchEvent(motionEvent)
     }

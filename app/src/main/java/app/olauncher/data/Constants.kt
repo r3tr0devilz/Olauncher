@@ -27,6 +27,16 @@ object Constants {
         const val SHARE = "SHARE"
     }
 
+    object EdgeStrip {
+        const val OFF = 0
+        const val SMALL = 40
+        const val MEDIUM = 60
+        const val LARGE = 80
+        const val HINT_SHOW_TIMES = 5
+    }
+
+    const val MAX_PAGES_PER_SIDE = 3
+
     object DateTime {
         const val OFF = 0
         const val ON = 1

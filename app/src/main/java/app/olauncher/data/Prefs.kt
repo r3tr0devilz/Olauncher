@@ -42,6 +42,10 @@ class Prefs(context: Context) {
     private val SCREEN_TIME_LAST_UPDATED = "SCREEN_TIME_LAST_UPDATED"
     private val LAUNCHER_RESTART_TIMESTAMP = "LAUNCHER_RECREATE_TIMESTAMP"
     private val SHOWN_ON_DAY_OF_YEAR = "SHOWN_ON_DAY_OF_YEAR"
+    private val HOME_PAGES_LEFT = "HOME_PAGES_LEFT"
+    private val HOME_PAGES_RIGHT = "HOME_PAGES_RIGHT"
+    private val EDGE_STRIP_DP = "EDGE_STRIP_DP"
+    private val EDGE_HINT_SHOWN_COUNT = "EDGE_HINT_SHOWN_COUNT"
     // Home button for recents feature disabled
     // private val HOME_BUTTON_SHOW_RECENTS = "HOME_BUTTON_SHOW_RECENTS"
 
@@ -163,6 +167,24 @@ class Prefs(context: Context) {
     var homeAppsNum: Int
         get() = prefs.getInt(HOME_APPS_NUM, 4)
         set(value) = prefs.edit { putInt(HOME_APPS_NUM, value).apply() }
+
+    // Extra home screen pages to the left and right of the main home page
+    var homePagesLeft: Int
+        get() = prefs.getInt(HOME_PAGES_LEFT, 1)
+        set(value) = prefs.edit { putInt(HOME_PAGES_LEFT, value).apply() }
+
+    var homePagesRight: Int
+        get() = prefs.getInt(HOME_PAGES_RIGHT, 1)
+        set(value) = prefs.edit { putInt(HOME_PAGES_RIGHT, value).apply() }
+
+    // Width of the side strips where a horizontal swipe opens the swipe left/right app instead of changing page
+    var edgeStripDp: Int
+        get() = prefs.getInt(EDGE_STRIP_DP, Constants.EdgeStrip.MEDIUM)
+        set(value) = prefs.edit { putInt(EDGE_STRIP_DP, value).apply() }
+
+    var edgeHintShownCount: Int
+        get() = prefs.getInt(EDGE_HINT_SHOWN_COUNT, 0)
+        set(value) = prefs.edit { putInt(EDGE_HINT_SHOWN_COUNT, value).apply() }
 
     var homeAlignment: Int
         get() = prefs.getInt(HOME_ALIGNMENT, Gravity.START)

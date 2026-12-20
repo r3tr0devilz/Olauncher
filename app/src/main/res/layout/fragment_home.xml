@@ -1,12 +1,22 @@
 <?xml version="1.0" encoding="utf-8"?>
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools"
+    android:id="@+id/homeRoot"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    tools:context=".ui.HomeFragment">
+
+    <!-- Swipeable pages: widget pages on either side of the main home page -->
+    <app.olauncher.ui.HomePager
+        android:id="@+id/homePager"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent">
+
+    <FrameLayout
     android:id="@+id/mainLayout"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:animateLayoutChanges="true"
-    android:orientation="vertical"
-    tools:context=".ui.HomeFragment">
+    android:animateLayoutChanges="true">
 
     <!-- Placeholder layout for locking screen-->
     <FrameLayout
@@ -206,5 +216,39 @@
         android:ellipsize="end"
         android:maxLines="1"
         android:text="@string/set_as_default_launcher_u"
+        android:visibility="gone" />
+</FrameLayout>
+
+    </app.olauncher.ui.HomePager>
+
+    <!-- Shows which page is visible -->
+    <LinearLayout
+        android:id="@+id/pageIndicator"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom|center_horizontal"
+        android:layout_marginBottom="24dp"
+        android:orientation="horizontal"
+        android:visibility="gone" />
+
+    <!-- Briefly marks the side strips where a swipe opens an app -->
+    <View
+        android:id="@+id/edgeHintLeft"
+        android:layout_width="0dp"
+        android:layout_height="match_parent"
+        android:layout_gravity="start"
+        android:alpha="0"
+        android:background="?attr/primaryColor"
+        android:importantForAccessibility="no"
+        android:visibility="gone" />
+
+    <View
+        android:id="@+id/edgeHintRight"
+        android:layout_width="0dp"
+        android:layout_height="match_parent"
+        android:layout_gravity="end"
+        android:alpha="0"
+        android:background="?attr/primaryColor"
+        android:importantForAccessibility="no"
         android:visibility="gone" />
 </FrameLayout>

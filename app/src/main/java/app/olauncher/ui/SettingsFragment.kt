@@ -92,6 +92,7 @@ class SettingsFragment : BaseFragment(), View.OnClickListener, View.OnLongClickL
         populateStatusBar()
         populateDateTime()
         populateSwipeApps()
+        populatePages()
         populateActionHints()
         initClickListeners()
         initObservers()
@@ -123,6 +124,9 @@ class SettingsFragment : BaseFragment(), View.OnClickListener, View.OnLongClickL
 
             R.id.swipeLeftApp -> showAppListIfEnabled(Constants.FLAG_SET_SWIPE_LEFT_APP)
             R.id.swipeRightApp -> showAppListIfEnabled(Constants.FLAG_SET_SWIPE_RIGHT_APP)
+            R.id.homePagesLeft -> showPagesMenu(view, isLeft = true)
+            R.id.homePagesRight -> showPagesMenu(view, isLeft = false)
+            R.id.edgeStripSize -> showEdgeStripMenu(view)
 
             R.id.aboutOlauncher -> {
                 prefs.aboutClicked = true
@@ -188,6 +192,9 @@ class SettingsFragment : BaseFragment(), View.OnClickListener, View.OnLongClickL
         binding.dateTime.setOnClickListener(this)
         binding.swipeLeftApp.setOnClickListener(this)
         binding.swipeRightApp.setOnClickListener(this)
+        binding.homePagesLeft.setOnClickListener(this)
+        binding.homePagesRight.setOnClickListener(this)
+        binding.edgeStripSize.setOnClickListener(this)
         binding.appThemeText.setOnClickListener(this)
         binding.textSizeValue.setOnClickListener(this)
         binding.boldFont.setOnClickListener(this)
@@ -234,6 +241,50 @@ class SettingsFragment : BaseFragment(), View.OnClickListener, View.OnLongClickL
                 for (num in 0..8) menu.add(Menu.NONE, num, num, num.toString())
             }
         ) { item -> updateHomeAppsNum(item.itemId) }
+    }
+
+    private fun showPagesMenu(anchor: View, isLeft: Boolean) {
+        anchor.showPopupMenu(
+            configure = { menu ->
+                for (num in 0..Constants.MAX_PAGES_PER_SIDE) menu.add(Menu.NONE, num, num, num.toString())
+            }
+        ) { item ->
+            if (isLeft) prefs.homePagesLeft = item.itemId else prefs.homePagesRight = item.itemId
+            viewModel.homePageOffset = 0
+            populatePages()
+        }
+    }
+
+    private fun showEdgeStripMenu(anchor: View) {
+        val options = listOf(
+            Constants.EdgeStrip.OFF to R.string.off,
+            Constants.EdgeStrip.SMALL to R.string.edge_small,
+            Constants.EdgeStrip.MEDIUM to R.string.edge_medium,
+            Constants.EdgeStrip.LARGE to R.string.edge_large,
+        )
+        anchor.showPopupMenu(
+            configure = { menu ->
+                options.forEachIndexed { i, (dp, label) -> menu.add(Menu.NONE, dp, i, label) }
+            }
+        ) { item ->
+            prefs.edgeStripDp = item.itemId
+            // Show the strips again on the home screen so the new width is visible
+            prefs.edgeHintShownCount = 0
+            populatePages()
+        }
+    }
+
+    private fun populatePages() {
+        binding.homePagesLeft.text = prefs.homePagesLeft.toString()
+        binding.homePagesRight.text = prefs.homePagesRight.toString()
+        binding.edgeStripSize.text = getString(
+            when (prefs.edgeStripDp) {
+                Constants.EdgeStrip.OFF -> R.string.off
+                Constants.EdgeStrip.SMALL -> R.string.edge_small
+                Constants.EdgeStrip.LARGE -> R.string.edge_large
+                else -> R.string.edge_medium
+            }
+        )
     }
 
     private fun showDateTimeMenu(anchor: View) {

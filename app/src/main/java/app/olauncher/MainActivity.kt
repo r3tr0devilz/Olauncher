@@ -91,6 +91,8 @@ class MainActivity : AppCompatActivity() {
                 // Back never leaves the home screen; elsewhere it pops the nav stack
                 if (navController.currentDestination?.id != R.id.mainFragment)
                     navController.popBackStack()
+                else
+                    viewModel.goHomePage.call()
             }
         }
         onBackPressedDispatcher.addCallback(this, onBackPressedCallback)
@@ -181,6 +183,9 @@ class MainActivity : AppCompatActivity() {
         // Home button for recents feature disabled
         // val alreadyHome = navController.currentDestination?.id == R.id.mainFragment
         backToHomeScreen()
+        // Home button always lands on the main home page
+        viewModel.homePageOffset = 0
+        viewModel.goHomePage.call()
         // if (alreadyHome && isResumed && prefs.homeButtonShowRecents)
         //     viewModel.showRecentApps.call()
         super.onNewIntent(intent)

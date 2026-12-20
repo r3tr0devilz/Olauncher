@@ -180,4 +180,12 @@
     <string name="invalid_shortcut">Invalid shortcut</string>
     <string name="shortcut_not_found">Shortcut not found</string>
     <string name="unable_to_open_shortcut">Unable to open shortcut</string>
+    <string name="widget_page_empty">Widget page\nWidgets are coming soon</string>
+    <string name="pages_on_left">Pages on the left</string>
+    <string name="pages_on_right">Pages on the right</string>
+    <string name="edge_swipe_area">Edge swipe area</string>
+    <string name="edge_small">Small</string>
+    <string name="edge_medium">Medium</string>
+    <string name="edge_large">Large</string>
+    <string name="page_indicator_description">Page %1$d of %2$d</string>
 </resources>

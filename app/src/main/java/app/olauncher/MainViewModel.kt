@@ -66,6 +66,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val showDialog = SingleLiveEvent<String>()
     val checkForMessages = SingleLiveEvent<Unit?>()
     val resetLauncherLiveData = SingleLiveEvent<Unit?>()
+    val goHomePage = SingleLiveEvent<Unit?>()
+
+    // Visible home page relative to the main page (negative = left), kept while the home view is rebuilt
+    var homePageOffset = 0
     // Home button for recents feature disabled
     // val showRecentApps = SingleLiveEvent<Unit?>()
 

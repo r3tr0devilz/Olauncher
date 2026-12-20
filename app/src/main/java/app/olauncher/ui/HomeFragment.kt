@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.LauncherApps
 import android.content.res.Configuration
+import android.graphics.drawable.GradientDrawable
 import android.os.BatteryManager
 import android.os.Build
 import android.os.Bundle
@@ -14,6 +15,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.WindowInsets
 import android.widget.FrameLayout
+import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import androidx.annotation.RequiresApi
@@ -30,9 +32,11 @@ import app.olauncher.data.AppModel
 import app.olauncher.data.Constants
 import app.olauncher.data.Prefs
 import app.olauncher.databinding.FragmentHomeBinding
+import app.olauncher.helper.EdgeZones
 import app.olauncher.helper.appUsagePermissionGranted
 import app.olauncher.helper.dpToPx
 import app.olauncher.helper.expandNotificationDrawer
+import app.olauncher.helper.getColorFromAttr
 import app.olauncher.helper.getChangedAppTheme
 import app.olauncher.helper.getUserHandleFromString
 import app.olauncher.helper.isPackageInstalled
@@ -57,6 +61,9 @@ class HomeFragment : BaseFragment(), View.OnClickListener, View.OnLongClickListe
     private var _binding: FragmentHomeBinding? = null
     private val binding get() = _binding!!
 
+    // Index of the main home page inside the pager (equals the number of pages on the left)
+    private var homePageIndex = 0
+
     override fun onCreateView(inflater: LayoutInflater, container: ViewGroup?, savedInstanceState: Bundle?): View {
         _binding = FragmentHomeBinding.inflate(inflater, container, false)
         return binding.root
@@ -75,11 +82,13 @@ class HomeFragment : BaseFragment(), View.OnClickListener, View.OnLongClickListe
         setHomeAlignment(prefs.homeAlignment)
         initSwipeTouchListener()
         initClickListeners()
+        setupPages()
     }
 
     override fun onResume() {
         super.onResume()
         populateHomeScreen(false)
+        maybeShowEdgeHint()
         viewModel.isOlauncherDefault()
         if (prefs.showStatusBar) showStatusBar()
         else hideStatusBar()
@@ -199,6 +208,9 @@ class HomeFragment : BaseFragment(), View.OnClickListener, View.OnLongClickListe
         }
         viewModel.toggleDateTime.observe(viewLifecycleOwner) {
             populateDateTime()
+        }
+        viewModel.goHomePage.observe(viewLifecycleOwner) {
+            _binding?.homePager?.snapTo(homePageIndex)
         }
         viewModel.screenTimeValue.observe(viewLifecycleOwner) {
             it?.let { binding.tvScreenTime.text = it }
@@ -507,7 +519,100 @@ class HomeFragment : BaseFragment(), View.OnClickListener, View.OnLongClickListe
         )
     }
 
+    // With extra pages, a swipe from the centre changes page, so only swipes that
+    // start in a side strip open the swipe left/right apps
+    private fun swipeAppsAllowed(): Boolean {
+        val pager = _binding?.homePager ?: return false
+        return !pager.isPagingActive || pager.lastDownZone != EdgeZones.Zone.CENTER
+    }
+
+    private fun setupPages() {
+        val pager = binding.homePager
+        val left = prefs.homePagesLeft.coerceIn(0, Constants.MAX_PAGES_PER_SIDE)
+        val right = prefs.homePagesRight.coerceIn(0, Constants.MAX_PAGES_PER_SIDE)
+        homePageIndex = left
+        pager.edgeStripPx = prefs.edgeStripDp.dpToPx()
+
+        val inflater = LayoutInflater.from(requireContext())
+        repeat(left) { pager.addView(createWidgetPage(inflater, pager), 0) }
+        repeat(right) { pager.addView(createWidgetPage(inflater, pager)) }
+
+        pager.onPageChanged = { page ->
+            viewModel.homePageOffset = page - homePageIndex
+            updatePageIndicator(page)
+        }
+        // Come back to the page that was open before (e.g. after opening an app)
+        val offset = viewModel.homePageOffset.coerceIn(-left, right)
+        pager.snapTo(homePageIndex + offset, animate = false)
+        updatePageIndicator(pager.currentPage)
+    }
+
+    private fun createWidgetPage(inflater: LayoutInflater, parent: ViewGroup): View =
+        inflater.inflate(R.layout.page_widgets, parent, false).apply {
+            // Same gestures as the main page: swipe up for apps, down for notifications, long press for settings
+            setOnTouchListener(getSwipeGestureListener(requireContext()))
+        }
+
+    private fun updatePageIndicator(current: Int) {
+        val indicator = binding.pageIndicator
+        val count = binding.homePager.pageCount
+        indicator.isVisible = count > 1
+        if (count <= 1) return
+        if (indicator.childCount != count) {
+            indicator.removeAllViews()
+            val size = 6.dpToPx()
+            val margin = 4.dpToPx()
+            val color = requireContext().getColorFromAttr(R.attr.primaryColor)
+            repeat(count) {
+                indicator.addView(View(requireContext()).apply {
+                    background = GradientDrawable().apply {
+                        shape = GradientDrawable.OVAL
+                        setColor(color)
+                    }
+                    layoutParams = LinearLayout.LayoutParams(size, size).apply {
+                        marginStart = margin
+                        marginEnd = margin
+                    }
+                })
+            }
+        }
+        for (i in 0 until count)
+            indicator.getChildAt(i).alpha = if (i == current) 0.9f else 0.3f
+        indicator.contentDescription = getString(R.string.page_indicator_description, current + 1, count)
+    }
+
+    // The first few times, briefly shade the side strips so it's clear where a swipe opens an app
+    private fun maybeShowEdgeHint() {
+        val pager = binding.homePager
+        if (!pager.isPagingActive || pager.edgeStripPx <= 0) return
+        if (prefs.edgeHintShownCount >= Constants.EdgeStrip.HINT_SHOW_TIMES) return
+        prefs.edgeHintShownCount += 1
+        pager.post {
+            val b = _binding ?: return@post
+            val (insetLeft, insetRight) = b.homePager.gestureInsets()
+            showEdgeHint(b.edgeHintLeft, b.homePager.edgeStripPx, insetLeft, Gravity.LEFT)
+            showEdgeHint(b.edgeHintRight, b.homePager.edgeStripPx, insetRight, Gravity.RIGHT)
+        }
+    }
+
+    private fun showEdgeHint(view: View, stripPx: Int, inset: Int, side: Int) {
+        view.layoutParams = (view.layoutParams as FrameLayout.LayoutParams).apply {
+            width = stripPx
+            gravity = side
+            leftMargin = if (side == Gravity.LEFT) inset else 0
+            rightMargin = if (side == Gravity.RIGHT) inset else 0
+        }
+        view.animate().cancel()
+        view.alpha = 0f
+        view.visibility = View.VISIBLE
+        view.animate().alpha(0.12f).setDuration(400).withEndAction {
+            view.animate().alpha(0f).setStartDelay(1500).setDuration(600)
+                .withEndAction { view.visibility = View.GONE }
+        }
+    }
+
     private fun openSwipeRightApp() {
+        if (!swipeAppsAllowed()) return
         if (!prefs.swipeRightEnabled) return
         launchAppOrShortcut(
             appName = prefs.appNameSwipeRight,
@@ -521,6 +626,7 @@ class HomeFragment : BaseFragment(), View.OnClickListener, View.OnLongClickListe
     }
 
     private fun openSwipeLeftApp() {
+        if (!swipeAppsAllowed()) return
         if (!prefs.swipeLeftEnabled) return
         launchAppOrShortcut(
             appName = prefs.appNameSwipeLeft,
