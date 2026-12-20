@@ -52,7 +52,7 @@ class WidgetStore(context: Context) {
 
         // Space kept free above and below the widgets on a page (status bar, clock gap, page dots)
         const val PAGE_PADDING_TOP_DP = 72
-        const val PAGE_PADDING_BOTTOM_DP = 72
+        const val PAGE_PADDING_BOTTOM_DP = 100
         const val PAGE_PADDING_HORIZONTAL_DP = 12
 
         /** Height available for widgets on a page, in dp. */

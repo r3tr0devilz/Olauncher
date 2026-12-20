@@ -212,4 +212,6 @@
     <string name="edge_medium">Medium</string>
     <string name="edge_large">Large</string>
     <string name="page_indicator_description">Page %1$d of %2$d</string>
+    <string name="go_to_home_page">Go to home page</string>
+    <string name="go_to_page_n">Go to page %1$d</string>
 </resources>

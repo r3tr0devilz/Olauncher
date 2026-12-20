@@ -31,6 +31,9 @@ class HomePager @JvmOverloads constructor(
 
     var onPageChanged: ((Int) -> Unit)? = null
 
+    /** Called when the user starts dragging between pages. */
+    var onDragStart: (() -> Unit)? = null
+
     /** Width of each side strip in px. 0 turns the strips off. */
     var edgeStripPx = 0
 
@@ -83,6 +86,7 @@ class HomePager @JvmOverloads constructor(
                 if (isPagingActive && animator?.isRunning == true) {
                     animator?.cancel()
                     dragging = true
+                    onDragStart?.invoke()
                     return true
                 }
             }
@@ -142,6 +146,7 @@ class HomePager @JvmOverloads constructor(
         dragging = true
         lastX = ev.x
         parent?.requestDisallowInterceptTouchEvent(true)
+        onDragStart?.invoke()
     }
 
     private fun endDrag() {

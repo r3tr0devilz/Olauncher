@@ -199,7 +199,7 @@
         android:layout_gravity="bottom"
         android:layout_marginStart="24dp"
         android:layout_marginEnd="8dp"
-        android:layout_marginBottom="56dp"
+        android:layout_marginBottom="104dp"
         android:text="@string/swipe_up_for_apps"
         android:visibility="gone"
         tools:visibility="visible" />
@@ -212,7 +212,7 @@
         android:layout_height="wrap_content"
         android:layout_gravity="bottom|center_horizontal"
         android:layout_marginHorizontal="20dp"
-        android:layout_marginBottom="56dp"
+        android:layout_marginBottom="104dp"
         android:ellipsize="end"
         android:maxLines="1"
         android:text="@string/set_as_default_launcher_u"
@@ -227,9 +227,10 @@
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_gravity="bottom|center_horizontal"
-        android:layout_marginBottom="24dp"
+        android:layout_marginBottom="60dp"
         android:orientation="horizontal"
-        android:visibility="gone" />
+        android:alpha="0"
+        android:visibility="invisible" />
 
     <!-- Briefly marks the side strips where a swipe opens an app -->
     <View

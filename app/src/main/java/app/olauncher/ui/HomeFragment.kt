@@ -20,6 +20,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.WindowInsets
 import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
@@ -562,15 +563,18 @@ class HomeFragment : BaseFragment(), View.OnClickListener, View.OnLongClickListe
         repeat(right) { i -> pager.addView(createWidgetPage(inflater, pager, WidgetLayout.pageKey(i + 1)!!)) }
         refreshWidgetPages()
 
-        pager.onPageChanged = { page ->
-            viewModel.homePageOffset = page - homePageIndex
-            updatePageIndicator(page)
-        }
         // Come back to the page that was open before (e.g. after opening an app),
         // otherwise start on the chosen home page
         val offset = (viewModel.homePageOffset ?: prefs.effectiveHomePage()).coerceIn(-left, right)
         pager.snapTo(homePageIndex + offset, animate = false)
         updatePageIndicator(pager.currentPage)
+        // Set after the first snap so the dots don't flash when the home screen opens
+        pager.onPageChanged = { page ->
+            viewModel.homePageOffset = page - homePageIndex
+            updatePageIndicator(page)
+            showPageIndicatorBriefly()
+        }
+        pager.onDragStart = { showPageIndicatorBriefly() }
     }
 
     private fun createWidgetPage(inflater: LayoutInflater, parent: ViewGroup, pageKey: String): View =
@@ -758,33 +762,60 @@ class HomeFragment : BaseFragment(), View.OnClickListener, View.OnLongClickListe
         }
     }
 
+    // Page dots above the bottom edge. The home page shows a small house. Tapping a dot jumps to its page.
     private fun updatePageIndicator(current: Int) {
         val indicator = binding.pageIndicator
         val count = binding.homePager.pageCount
-        indicator.isVisible = count > 1
-        if (count <= 1) return
-        // The home page's dot is a little larger, like the house marker on stock launchers
+        if (count <= 1) {
+            indicator.visibility = View.GONE
+            return
+        }
+        val context = requireContext()
         val homeDot = homePageIndex + prefs.effectiveHomePage()
+        val color = context.getColorFromAttr(R.attr.primaryColor)
         indicator.removeAllViews()
-        val margin = 4.dpToPx()
-        val color = requireContext().getColorFromAttr(R.attr.primaryColor)
         repeat(count) { i ->
-            val size = (if (i == homeDot) 9 else 6).dpToPx()
-            indicator.addView(View(requireContext()).apply {
+            val mark = if (i == homeDot) ImageView(context).apply {
+                setImageResource(R.drawable.ic_home_page)
+                layoutParams = FrameLayout.LayoutParams(12.dpToPx(), 12.dpToPx(), Gravity.CENTER)
+            } else View(context).apply {
                 background = GradientDrawable().apply {
                     shape = GradientDrawable.OVAL
                     setColor(color)
                 }
-                layoutParams = LinearLayout.LayoutParams(size, size).apply {
-                    marginStart = margin
-                    marginEnd = margin
-                    gravity = Gravity.CENTER_VERTICAL
+                layoutParams = FrameLayout.LayoutParams(6.dpToPx(), 6.dpToPx(), Gravity.CENTER)
+            }
+            // Each dot sits in a finger-sized box so it's easy to tap
+            indicator.addView(FrameLayout(context).apply {
+                layoutParams = LinearLayout.LayoutParams(28.dpToPx(), 28.dpToPx())
+                alpha = if (i == current) 0.9f else 0.35f
+                contentDescription = if (i == homeDot) getString(R.string.go_to_home_page)
+                else getString(R.string.go_to_page_n, i + 1)
+                setOnClickListener {
+                    _binding?.homePager?.snapTo(i)
+                    showPageIndicatorBriefly()
                 }
+                addView(mark)
             })
         }
-        for (i in 0 until count)
-            indicator.getChildAt(i).alpha = if (i == current) 0.9f else 0.3f
-        indicator.contentDescription = getString(R.string.page_indicator_description, current + 1, count)
+    }
+
+    private val hidePageIndicator = Runnable {
+        val indicator = _binding?.pageIndicator ?: return@Runnable
+        indicator.animate().alpha(0f).setDuration(300)
+            .withEndAction { if (indicator.alpha == 0f) indicator.visibility = View.INVISIBLE }
+    }
+
+    // The dots only show while moving between pages, then fade out. They stay a moment after the
+    // page settles so the house can be tapped. Invisible dots can't be tapped by accident.
+    private fun showPageIndicatorBriefly() {
+        val indicator = _binding?.pageIndicator ?: return
+        if (binding.homePager.pageCount <= 1) return
+        indicator.removeCallbacks(hidePageIndicator)
+        indicator.animate().cancel()
+        indicator.visibility = View.VISIBLE
+        indicator.animate().alpha(1f).setDuration(150)
+        indicator.postDelayed(hidePageIndicator, PAGE_DOTS_VISIBLE_MS)
     }
 
     // The first few times, briefly shade the side strips so it's clear where a swipe opens an app
@@ -1049,6 +1080,7 @@ class HomeFragment : BaseFragment(), View.OnClickListener, View.OnLongClickListe
         const val MENU_MOVE_TO = 5
         const val MENU_REMOVE = 6
         const val MENU_PAGE_BASE = 100
+        const val PAGE_DOTS_VISIBLE_MS = 2000L
         const val MENU_ADD_WIDGET = 200
         const val MENU_SET_HOME = 201
         const val MENU_SETTINGS = 202
