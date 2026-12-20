@@ -888,6 +888,14 @@ class HomeFragment : BaseFragment(), View.OnClickListener, View.OnLongClickListe
         val indicator = _binding?.pageIndicator ?: return@Runnable
         indicator.animate().alpha(0f).setDuration(300)
             .withEndAction { if (indicator.alpha == 0f) indicator.visibility = View.INVISIBLE }
+        fadeBottomTexts(1f)
+    }
+
+    // The "Set as default launcher" link and first-run tips sit where the page dots show:
+    // they step aside while the dots are up
+    private fun fadeBottomTexts(to: Float) {
+        val b = _binding ?: return
+        for (v in listOf(b.setDefaultLauncher, b.firstRunTips)) v.animate().alpha(to).setDuration(150)
     }
 
     // The dots only show while moving between pages, then fade out. They stay a moment after the
@@ -899,6 +907,7 @@ class HomeFragment : BaseFragment(), View.OnClickListener, View.OnLongClickListe
         indicator.animate().cancel()
         indicator.visibility = View.VISIBLE
         indicator.animate().alpha(1f).setDuration(150)
+        fadeBottomTexts(0f)
         indicator.postDelayed(hidePageIndicator, PAGE_DOTS_VISIBLE_MS)
     }
 
