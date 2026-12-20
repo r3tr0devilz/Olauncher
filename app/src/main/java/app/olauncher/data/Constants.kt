@@ -28,6 +28,11 @@ object Constants {
         const val SHARE = "SHARE"
     }
 
+    object WidgetScale {
+        const val DEFAULT = 85 // what One UI draws widgets at on large phones
+        val OPTIONS = listOf(100, 90, 85, 80)
+    }
+
     object EdgeStrip {
         const val OFF = 0
         const val SMALL = 40

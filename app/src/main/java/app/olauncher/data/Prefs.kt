@@ -45,6 +45,7 @@ class Prefs(context: Context) {
     private val HOME_PAGES_LEFT = "HOME_PAGES_LEFT"
     private val HOME_PAGES_RIGHT = "HOME_PAGES_RIGHT"
     private val EDGE_STRIP_DP = "EDGE_STRIP_DP"
+    private val WIDGET_SCALE = "WIDGET_SCALE"
     private val EDGE_HINT_SHOWN_COUNT = "EDGE_HINT_SHOWN_COUNT"
     private val HOME_DEFAULT_PAGE = "HOME_DEFAULT_PAGE"
     // Home button for recents feature disabled
@@ -182,6 +183,11 @@ class Prefs(context: Context) {
     var edgeStripDp: Int
         get() = prefs.getInt(EDGE_STRIP_DP, Constants.EdgeStrip.MEDIUM)
         set(value) = prefs.edit { putInt(EDGE_STRIP_DP, value).apply() }
+
+    // Size widgets are drawn at, in percent (see WidgetGridView.widgetScale)
+    var widgetScale: Int
+        get() = prefs.getInt(WIDGET_SCALE, Constants.WidgetScale.DEFAULT)
+        set(value) = prefs.edit { putInt(WIDGET_SCALE, value).apply() }
 
     // Page that Home and Back return to, relative to the apps page (0 = apps page, -1 = left page 1)
     var homeDefaultPage: Int

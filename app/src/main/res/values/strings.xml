@@ -206,6 +206,8 @@
     <string name="pages_on_left">Pages on the left</string>
     <string name="pages_on_right">Pages on the right</string>
     <string name="edge_swipe_area">Edge swipe area</string>
+    <string name="widget_size">Widget size</string>
+    <string name="percent_n">%1$d%%</string>
     <string name="edge_small">Small</string>
     <string name="edge_medium">Medium</string>
     <string name="edge_large">Large</string>

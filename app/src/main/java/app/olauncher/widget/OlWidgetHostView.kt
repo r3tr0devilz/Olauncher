@@ -3,12 +3,17 @@ package app.olauncher.widget
 import android.appwidget.AppWidgetHostView
 import android.content.Context
 import android.graphics.Color
+import android.graphics.Outline
+import android.graphics.Rect
+import android.os.Build
 import android.graphics.drawable.GradientDrawable
 import android.view.Gravity
 import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
+import android.view.ViewGroup
+import android.view.ViewOutlineProvider
 import android.widget.LinearLayout
 import android.widget.RemoteViews
 import android.widget.TextView
@@ -122,6 +127,62 @@ class OlWidgetHostView(context: Context) : AppWidgetHostView(context) {
             while (root.cause != null && root.cause !== root) root = root.cause!!
             if (root === e) e.toString() else "${e.javaClass.simpleName}: ${root}"
         }
+    }
+
+    // --- Rounded corners ---
+    // Android 12+ launchers round every widget's corners: the view with id
+    // android:id/background (or the whole widget when it has none) is clipped to the
+    // system widget corner radius. Without this some widgets, like Samsung Weather,
+    // show square corners.
+
+    private val cornerRect = Rect()
+    private var cornerRadius = 0f
+
+    override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
+        super.onLayout(changed, left, top, right, bottom)
+        enforceRoundedCorners()
+    }
+
+    private fun enforceRoundedCorners() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S || width == 0) return
+        val background = findBackground(this)
+        // The widget already clips its own background: leave it as designed
+        if (background != null && background.clipToOutline) {
+            if (clipToOutline) {
+                clipToOutline = false
+                outlineProvider = ViewOutlineProvider.BACKGROUND
+            }
+            return
+        }
+        if (background != null) {
+            cornerRect.set(0, 0, background.width, background.height)
+            offsetDescendantRectToMyCoords(background, cornerRect)
+        } else {
+            cornerRect.set(paddingLeft, paddingTop, width - paddingRight, height - paddingBottom)
+        }
+        cornerRadius = try {
+            resources.getDimension(android.R.dimen.system_app_widget_background_radius)
+        } catch (e: Exception) {
+            16 * resources.displayMetrics.density
+        }
+        // Never round more than half the shorter side
+        cornerRadius = minOf(cornerRadius, cornerRect.width() / 2f, cornerRect.height() / 2f)
+        outlineProvider = roundedOutline
+        clipToOutline = true
+        invalidateOutline()
+    }
+
+    private val roundedOutline = object : ViewOutlineProvider() {
+        override fun getOutline(view: View, outline: Outline) {
+            if (cornerRect.isEmpty) return
+            outline.setRoundRect(cornerRect, cornerRadius)
+        }
+    }
+
+    private fun findBackground(view: View): View? {
+        if (view !== this && view.id == android.R.id.background) return view
+        if (view is ViewGroup) for (i in 0 until view.childCount) findBackground(view.getChildAt(i))?.let { return it }
+        return null
     }
 
     override fun onDetachedFromWindow() {

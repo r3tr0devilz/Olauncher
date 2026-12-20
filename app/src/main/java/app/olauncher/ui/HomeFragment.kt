@@ -653,6 +653,7 @@ class HomeFragment : BaseFragment(), View.OnClickListener, View.OnLongClickListe
         val host = OlWidgetHost.get(context)
         val spec = WidgetSpans.spec(context)
         grid.spec = spec
+        grid.widgetScale = prefs.widgetScale / 100f
         grid.limitsFor = { id -> WidgetSpans.limits(context, manager.getAppWidgetInfo(id), spec) }
 
         // Widgets saved by the stacked version get a place on the grid once, here

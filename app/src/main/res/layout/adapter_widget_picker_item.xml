@@ -49,16 +49,4 @@
             android:text="@string/add"
             android:textAllCaps="true" />
     </LinearLayout>
-
-    <!-- Test build only: the sizes the widget's app declares -->
-    <TextView
-        android:id="@+id/widgetSpecs"
-        style="@style/TextSmall"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:alpha="0.5"
-        android:paddingHorizontal="12dp"
-        android:textIsSelectable="false"
-        android:textSize="11sp"
-        android:visibility="gone" />
 </LinearLayout>

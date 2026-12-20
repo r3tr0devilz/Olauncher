@@ -51,7 +51,7 @@ class WidgetStore(context: Context) {
         private const val PENDING_PAGE = "PENDING_PAGE"
 
         // Space kept free above and below the widgets on a page (status bar, clock gap, page dots)
-        const val PAGE_PADDING_TOP_DP = 72
+        const val PAGE_PADDING_TOP_DP = 60
         const val PAGE_PADDING_BOTTOM_DP = 100
         const val PAGE_PADDING_HORIZONTAL_DP = 6 // plus the gap inside each cell
 

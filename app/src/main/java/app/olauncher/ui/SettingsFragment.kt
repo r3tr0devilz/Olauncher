@@ -127,6 +127,7 @@ class SettingsFragment : BaseFragment(), View.OnClickListener, View.OnLongClickL
             R.id.homePagesLeft -> showPagesMenu(view, isLeft = true)
             R.id.homePagesRight -> showPagesMenu(view, isLeft = false)
             R.id.edgeStripSize -> showEdgeStripMenu(view)
+            R.id.widgetScale -> showWidgetScaleMenu(view)
             R.id.homeDefaultPage -> showHomeDefaultPageMenu(view)
 
             R.id.aboutOlauncher -> {
@@ -196,6 +197,7 @@ class SettingsFragment : BaseFragment(), View.OnClickListener, View.OnLongClickL
         binding.homePagesLeft.setOnClickListener(this)
         binding.homePagesRight.setOnClickListener(this)
         binding.edgeStripSize.setOnClickListener(this)
+        binding.widgetScale.setOnClickListener(this)
         binding.homeDefaultPage.setOnClickListener(this)
         binding.appThemeText.setOnClickListener(this)
         binding.textSizeValue.setOnClickListener(this)
@@ -276,6 +278,19 @@ class SettingsFragment : BaseFragment(), View.OnClickListener, View.OnLongClickL
         }
     }
 
+    private fun showWidgetScaleMenu(anchor: View) {
+        anchor.showPopupMenu(
+            configure = { menu ->
+                Constants.WidgetScale.OPTIONS.forEachIndexed { i, percent ->
+                    menu.add(Menu.NONE, percent, i, getString(R.string.percent_n, percent))
+                }
+            }
+        ) { item ->
+            prefs.widgetScale = item.itemId
+            populatePages()
+        }
+    }
+
     private fun pageLabel(offset: Int): String = when {
         offset < 0 -> getString(R.string.left_page_n, -offset)
         offset > 0 -> getString(R.string.right_page_n, offset)
@@ -302,6 +317,7 @@ class SettingsFragment : BaseFragment(), View.OnClickListener, View.OnLongClickL
         binding.homeDefaultPage.text = pageLabel(prefs.effectiveHomePage())
         binding.homePagesLeft.text = prefs.homePagesLeft.toString()
         binding.homePagesRight.text = prefs.homePagesRight.toString()
+        binding.widgetScale.text = getString(R.string.percent_n, prefs.widgetScale)
         binding.edgeStripSize.text = getString(
             when (prefs.edgeStripDp) {
                 Constants.EdgeStrip.OFF -> R.string.off

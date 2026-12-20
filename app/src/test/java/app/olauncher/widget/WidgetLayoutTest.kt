@@ -25,12 +25,12 @@ class WidgetLayoutTest {
 
     @Test
     fun specFitsRowsToHeight() {
-        // 400dp wide page: 100dp cells, 743dp tall fits 6 rows of about 124dp
-        val s = WidgetLayout.spec(400f, 743f)
+        // 372dp wide page: 93dp cells, 672dp tall fits 7 rows of 96dp
+        val s = WidgetLayout.spec(372f, 672f)
         assertEquals(4, s.columns)
-        assertEquals(6, s.rows)
-        assertEquals(100f, s.cellWidthDp, 0.01f)
-        assertEquals(743f / 6, s.cellHeightDp, 0.01f)
+        assertEquals(7, s.rows)
+        assertEquals(93f, s.cellWidthDp, 0.01f)
+        assertEquals(96f, s.cellHeightDp, 0.01f)
         // Very short page still gets the minimum rows
         assertEquals(WidgetLayout.MIN_ROWS, WidgetLayout.spec(800f, 200f).rows)
     }

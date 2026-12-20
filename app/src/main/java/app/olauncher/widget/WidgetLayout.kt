@@ -43,11 +43,11 @@ object WidgetLayout {
 
     const val COLUMNS = 4
     const val MIN_ROWS = 3
-    const val MAX_ROWS = 8
+    const val MAX_ROWS = 9
     const val CELL_GAP_DP = 6 // space kept free on each side of a widget inside its cells
 
-    // Cells a little taller than wide, like phone launchers use
-    private const val CELL_ASPECT = 1.15f
+    // Cells a little shorter than wide, matching One UI's home screen grid
+    private const val CELL_ASPECT = 0.92f
 
     fun pageKey(offset: Int): String? = when {
         offset < 0 -> "L${-offset}"

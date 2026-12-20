@@ -35,6 +35,16 @@ class WidgetGridView @JvmOverloads constructor(
             requestLayout()
         }
 
+    /**
+     * Widgets are laid out larger by 1 / scale and drawn shrunk back into their cells,
+     * as phone launchers do, so text and rows look the size they do on One UI.
+     */
+    var widgetScale: Float = 1f
+        set(value) {
+            field = value.coerceIn(0.5f, 1f)
+            requestLayout()
+        }
+
     var limitsFor: (Int) -> SpanLimits = { SpanLimits(1, 1, spec.columns, spec.rows) }
 
     /** A widget was moved or resized to a free place. */
@@ -132,7 +142,10 @@ class WidgetGridView @JvmOverloads constructor(
             val g = (child.layoutParams as LayoutParams).widget
             val cw2 = (g.colSpan * cw - 2 * gapPx).toInt().coerceAtLeast(0)
             val ch2 = (g.rowSpan * ch - 2 * gapPx).toInt().coerceAtLeast(0)
-            child.measure(MeasureSpec.makeMeasureSpec(cw2, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(ch2, MeasureSpec.EXACTLY))
+            child.measure(
+                MeasureSpec.makeMeasureSpec((cw2 / widgetScale).toInt(), MeasureSpec.EXACTLY),
+                MeasureSpec.makeMeasureSpec((ch2 / widgetScale).toInt(), MeasureSpec.EXACTLY),
+            )
         }
     }
 
@@ -146,6 +159,10 @@ class WidgetGridView @JvmOverloads constructor(
             val left = tmp.left.roundToInt()
             val top = tmp.top.roundToInt()
             child.layout(left, top, left + child.measuredWidth, top + child.measuredHeight)
+            child.pivotX = 0f
+            child.pivotY = 0f
+            child.scaleX = widgetScale
+            child.scaleY = widgetScale
             val size = child.measuredWidth to child.measuredHeight
             if (child.getTag(R.id.widgetGridSize) != size && size.first > 0 && size.second > 0) {
                 child.setTag(R.id.widgetGridSize, size)
