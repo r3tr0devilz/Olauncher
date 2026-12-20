@@ -1,6 +1,8 @@
 package app.olauncher.ui
 
 import android.app.admin.DevicePolicyManager
+import android.appwidget.AppWidgetHostView
+import android.appwidget.AppWidgetManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.LauncherApps
@@ -9,6 +11,8 @@ import android.graphics.drawable.GradientDrawable
 import android.os.BatteryManager
 import android.os.Build
 import android.os.Bundle
+import android.util.SizeF
+import android.view.Menu
 import android.view.Gravity
 import android.view.LayoutInflater
 import android.view.View
@@ -46,7 +50,13 @@ import app.olauncher.helper.openCalendar
 import app.olauncher.helper.openCameraApp
 import app.olauncher.helper.openDialerApp
 import app.olauncher.helper.setPlainWallpaperByTheme
+import app.olauncher.helper.showPopupMenu
 import app.olauncher.helper.showToast
+import app.olauncher.widget.OlWidgetHost
+import app.olauncher.widget.OlWidgetHostView
+import app.olauncher.widget.PlacedWidget
+import app.olauncher.widget.WidgetLayout
+import app.olauncher.widget.WidgetStore
 import app.olauncher.listener.OnSwipeTouchListener
 import app.olauncher.listener.ViewSwipeTouchListener
 import java.text.SimpleDateFormat
@@ -64,6 +74,8 @@ class HomeFragment : BaseFragment(), View.OnClickListener, View.OnLongClickListe
 
     // Index of the main home page inside the pager (equals the number of pages on the left)
     private var homePageIndex = 0
+    private lateinit var widgetStore: WidgetStore
+    private var renderedWidgetVersion = -1
 
     override fun onCreateView(inflater: LayoutInflater, container: ViewGroup?, savedInstanceState: Bundle?): View {
         _binding = FragmentHomeBinding.inflate(inflater, container, false)
@@ -73,6 +85,7 @@ class HomeFragment : BaseFragment(), View.OnClickListener, View.OnLongClickListe
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
         prefs = Prefs(requireContext())
+        widgetStore = WidgetStore(requireContext())
         viewModel = activity?.run {
             ViewModelProvider(this)[MainViewModel::class.java]
         } ?: throw Exception("Invalid Activity")
@@ -89,6 +102,8 @@ class HomeFragment : BaseFragment(), View.OnClickListener, View.OnLongClickListe
     override fun onResume() {
         super.onResume()
         populateHomeScreen(false)
+        // Widgets may have been added meanwhile, e.g. from another app's "Add to home screen"
+        if (widgetStore.version != renderedWidgetVersion) refreshWidgetPages()
         maybeShowEdgeHint()
         viewModel.isOlauncherDefault()
         if (prefs.showStatusBar) showStatusBar()
@@ -212,6 +227,10 @@ class HomeFragment : BaseFragment(), View.OnClickListener, View.OnLongClickListe
         }
         viewModel.goHomePage.observe(viewLifecycleOwner) {
             _binding?.homePager?.snapTo(homePageIndex)
+        }
+        viewModel.widgetsChanged.observe(viewLifecycleOwner) {
+            refreshWidgetPages()
+            _binding?.homePager?.snapTo(homePageIndex + viewModel.homePageOffset)
         }
         viewModel.screenTimeValue.observe(viewLifecycleOwner) {
             it?.let { binding.tvScreenTime.text = it }
@@ -535,8 +554,10 @@ class HomeFragment : BaseFragment(), View.OnClickListener, View.OnLongClickListe
         pager.edgeStripPx = prefs.edgeStripDp.dpToPx()
 
         val inflater = LayoutInflater.from(requireContext())
-        repeat(left) { pager.addView(createWidgetPage(inflater, pager), 0) }
-        repeat(right) { pager.addView(createWidgetPage(inflater, pager)) }
+        // L1/R1 sit next to the main page, so left pages are inserted at the front in order
+        repeat(left) { i -> pager.addView(createWidgetPage(inflater, pager, WidgetLayout.pageKey(-(i + 1))!!), 0) }
+        repeat(right) { i -> pager.addView(createWidgetPage(inflater, pager, WidgetLayout.pageKey(i + 1)!!)) }
+        refreshWidgetPages()
 
         pager.onPageChanged = { page ->
             viewModel.homePageOffset = page - homePageIndex
@@ -548,11 +569,147 @@ class HomeFragment : BaseFragment(), View.OnClickListener, View.OnLongClickListe
         updatePageIndicator(pager.currentPage)
     }
 
-    private fun createWidgetPage(inflater: LayoutInflater, parent: ViewGroup): View =
+    private fun createWidgetPage(inflater: LayoutInflater, parent: ViewGroup, pageKey: String): View =
         inflater.inflate(R.layout.page_widgets, parent, false).apply {
-            // Same gestures as the main page: swipe up for apps, down for notifications, long press for settings
-            setOnTouchListener(getSwipeGestureListener(requireContext()))
+            tag = pageKey
+            // Same gestures as the main page (swipe up for apps, down for notifications),
+            // but a long press on an empty spot adds a widget
+            setOnTouchListener(getSwipeGestureListener(requireContext()) { openWidgetPicker(pageKey) })
         }
+
+    private fun refreshWidgetPages() {
+        val pager = _binding?.homePager ?: return
+        renderedWidgetVersion = widgetStore.version
+        for (i in 0 until pager.childCount) {
+            val page = pager.getChildAt(i)
+            (page.tag as? String)?.let { populateWidgetPage(page, it) }
+        }
+    }
+
+    private fun populateWidgetPage(page: View, pageKey: String) {
+        val context = requireContext()
+        val container = page.findViewById<LinearLayout>(R.id.widgetContainer)
+        val hint = page.findViewById<TextView>(R.id.widgetPageHint)
+        container.removeAllViews()
+        val manager = AppWidgetManager.getInstance(context)
+        val host = OlWidgetHost.get(context)
+        for (widget in widgetStore.get(pageKey)) {
+            // Missing when the widget's app is uninstalled or briefly unavailable (e.g. updating).
+            // Kept in storage so it comes back if the app does.
+            val info = manager.getAppWidgetInfo(widget.appWidgetId) ?: continue
+            val view = try {
+                host.createView(context, widget.appWidgetId, info)
+            } catch (e: Exception) {
+                e.printStackTrace()
+                continue
+            }
+            (view as? OlWidgetHostView)?.onLongPress = { showWidgetMenu(view, pageKey, widget.appWidgetId) }
+            view.layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, widget.heightDp.dpToPx()
+            ).apply {
+                if (container.childCount > 0) topMargin = WidgetLayout.GAP_DP.dpToPx()
+            }
+            updateWidgetSize(view, widget.heightDp)
+            container.addView(view)
+        }
+        hint.isVisible = container.childCount == 0
+    }
+
+    // Tells the widget how much space it has so it can pick a fitting layout
+    private fun updateWidgetSize(view: AppWidgetHostView, heightDp: Int) {
+        val widthDp = WidgetStore.pageWidthDp(requireContext())
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S)
+                view.updateAppWidgetSize(Bundle(), listOf(SizeF(widthDp.toFloat(), heightDp.toFloat())))
+            else
+                @Suppress("DEPRECATION")
+                view.updateAppWidgetSize(null, widthDp, heightDp, widthDp, heightDp)
+        } catch (e: Exception) {
+            e.printStackTrace()
+        }
+    }
+
+    private fun openWidgetPicker(pageKey: String) {
+        val room = WidgetLayout.freeHeightDp(widgetStore.get(pageKey), WidgetStore.pageHeightDp(requireContext()))
+        if (room < WidgetLayout.MIN_HEIGHT_DP) {
+            requireContext().showToast(getString(R.string.widget_page_full))
+            return
+        }
+        try {
+            findNavController().navigate(
+                R.id.action_mainFragment_to_widgetPickerFragment,
+                bundleOf(Constants.Key.PAGE to pageKey)
+            )
+        } catch (e: Exception) {
+            e.printStackTrace()
+        }
+    }
+
+    private fun pageName(pageKey: String): String {
+        val offset = WidgetLayout.pageOffset(pageKey) ?: 0
+        return if (offset < 0) getString(R.string.left_page_n, -offset)
+        else getString(R.string.right_page_n, offset)
+    }
+
+    private fun showWidgetMenu(anchor: View, pageKey: String, appWidgetId: Int) {
+        val context = requireContext()
+        val pageHeight = WidgetStore.pageHeightDp(context)
+        val widgets = widgetStore.get(pageKey)
+        val index = widgets.indexOfFirst { it.appWidgetId == appWidgetId }
+        if (index < 0) return
+        val widget = widgets[index]
+        // Other widget pages with room for this widget (it shrinks to fit if needed)
+        val otherPages = (1..prefs.homePagesLeft.coerceAtMost(Constants.MAX_PAGES_PER_SIDE)).map { -it }
+            .plus((1..prefs.homePagesRight.coerceAtMost(Constants.MAX_PAGES_PER_SIDE)))
+            .mapNotNull { WidgetLayout.pageKey(it) }
+            .filter { it != pageKey }
+            .filter { WidgetLayout.heightForNewWidget(widget.heightDp, widgetStore.get(it), pageHeight) != null }
+
+        anchor.showPopupMenu(
+            configure = { menu ->
+                if (WidgetLayout.canGrow(widgets, appWidgetId, pageHeight))
+                    menu.add(Menu.NONE, MENU_TALLER, 0, R.string.widget_taller)
+                if (WidgetLayout.canShrink(widgets, appWidgetId))
+                    menu.add(Menu.NONE, MENU_SHORTER, 1, R.string.widget_shorter)
+                if (index > 0) menu.add(Menu.NONE, MENU_UP, 2, R.string.widget_move_up)
+                if (index < widgets.size - 1) menu.add(Menu.NONE, MENU_DOWN, 3, R.string.widget_move_down)
+                if (otherPages.isNotEmpty()) {
+                    val sub = menu.addSubMenu(Menu.NONE, MENU_MOVE_TO, 4, R.string.widget_move_to_page)
+                    otherPages.forEachIndexed { i, key -> sub.add(Menu.NONE, MENU_PAGE_BASE + i, i, pageName(key)) }
+                }
+                menu.add(Menu.NONE, MENU_REMOVE, 5, R.string.widget_remove)
+            }
+        ) { item ->
+            when (val id = item.itemId) {
+                MENU_TALLER -> widgetStore.set(pageKey, WidgetLayout.resize(widgets, appWidgetId, WidgetLayout.RESIZE_STEP_DP, pageHeight))
+                MENU_SHORTER -> widgetStore.set(pageKey, WidgetLayout.resize(widgets, appWidgetId, -WidgetLayout.RESIZE_STEP_DP, pageHeight))
+                MENU_UP -> widgetStore.set(pageKey, WidgetLayout.move(widgets, appWidgetId, -1))
+                MENU_DOWN -> widgetStore.set(pageKey, WidgetLayout.move(widgets, appWidgetId, 1))
+                MENU_REMOVE -> {
+                    widgetStore.remove(pageKey, appWidgetId)
+                    try {
+                        OlWidgetHost.get(context).deleteAppWidgetId(appWidgetId)
+                    } catch (e: Exception) {
+                        e.printStackTrace()
+                    }
+                }
+
+                MENU_MOVE_TO -> return@showPopupMenu // opens the page list
+                else -> {
+                    val target = otherPages.getOrNull(id - MENU_PAGE_BASE) ?: return@showPopupMenu
+                    val height = WidgetLayout.heightForNewWidget(widget.heightDp, widgetStore.get(target), pageHeight)
+                        ?: return@showPopupMenu
+                    widgetStore.remove(pageKey, appWidgetId)
+                    widgetStore.add(target, PlacedWidget(appWidgetId, height))
+                    viewModel.homePageOffset = WidgetLayout.pageOffset(target) ?: 0
+                    refreshWidgetPages()
+                    binding.homePager.snapTo(homePageIndex + viewModel.homePageOffset)
+                    return@showPopupMenu
+                }
+            }
+            refreshWidgetPages()
+        }
+    }
 
     private fun updatePageIndicator(current: Int) {
         val indicator = binding.pageIndicator
@@ -745,7 +902,7 @@ class HomeFragment : BaseFragment(), View.OnClickListener, View.OnLongClickListe
 
     private fun textOnLongClick(view: View) = onLongClick(view)
 
-    private fun getSwipeGestureListener(context: Context): View.OnTouchListener {
+    private fun getSwipeGestureListener(context: Context, onLongPress: (() -> Unit)? = null): View.OnTouchListener {
         return object : OnSwipeTouchListener(context) {
             override fun onSwipeLeft() {
                 super.onSwipeLeft()
@@ -769,6 +926,10 @@ class HomeFragment : BaseFragment(), View.OnClickListener, View.OnLongClickListe
 
             override fun onLongClick() {
                 super.onLongClick()
+                if (onLongPress != null) {
+                    onLongPress()
+                    return
+                }
                 try {
                     findNavController().navigate(R.id.action_mainFragment_to_settingsFragment)
                     viewModel.firstOpen(false)
@@ -830,5 +991,15 @@ class HomeFragment : BaseFragment(), View.OnClickListener, View.OnLongClickListe
     override fun onDestroyView() {
         super.onDestroyView()
         _binding = null
+    }
+
+    private companion object {
+        const val MENU_TALLER = 1
+        const val MENU_SHORTER = 2
+        const val MENU_UP = 3
+        const val MENU_DOWN = 4
+        const val MENU_MOVE_TO = 5
+        const val MENU_REMOVE = 6
+        const val MENU_PAGE_BASE = 100
     }
 }

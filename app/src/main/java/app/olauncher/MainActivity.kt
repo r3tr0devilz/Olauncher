@@ -44,6 +44,9 @@ import app.olauncher.helper.shareApp
 import app.olauncher.helper.showLauncherSelector
 import app.olauncher.helper.showMessageDialog
 import app.olauncher.helper.showToast
+import app.olauncher.widget.OlWidgetHost
+import app.olauncher.widget.WidgetAddFlow
+import app.olauncher.widget.WidgetLayout
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -60,6 +63,8 @@ class MainActivity : AppCompatActivity() {
     private var profileReceiver: BroadcastReceiver? = null
     private var launcherAppsCallback: LauncherApps.Callback? = null
     private var messageDialog: OlDialog? = null
+    lateinit var widgetAddFlow: WidgetAddFlow
+        private set
 
 //    override fun onBackPressed() {
 //        if (navController.currentDestination?.id != R.id.mainFragment)
@@ -85,6 +90,8 @@ class MainActivity : AppCompatActivity() {
 
         navController = this.findNavController(R.id.nav_host_fragment)
         viewModel = ViewModelProvider(this)[MainViewModel::class.java]
+        widgetAddFlow = WidgetAddFlow(this) { pageKey -> onWidgetAdded(pageKey) }
+        widgetAddFlow.cleanUpOrphans()
 
         val onBackPressedCallback = object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
@@ -129,6 +136,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onStart() {
         super.onStart()
+        OlWidgetHost.get(this).startListeningSafely()
         restartLauncherOrCheckTheme()
     }
 
@@ -170,6 +178,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onStop() {
         isResumed = false
+        OlWidgetHost.get(this).stopListeningSafely()
         backToHomeScreen()
         super.onStop()
     }
@@ -348,6 +357,14 @@ class MainActivity : AppCompatActivity() {
         requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
     }
 
+    // Show the page the new widget landed on
+    private fun onWidgetAdded(pageKey: String) {
+        viewModel.homePageOffset = WidgetLayout.pageOffset(pageKey) ?: 0
+        if (navController.currentDestination?.id != R.id.mainFragment)
+            navController.popBackStack(R.id.mainFragment, false)
+        viewModel.widgetsChanged.call()
+    }
+
     private fun backToHomeScreen() {
         if (viewModel.isPrivateSpaceToggling) return
         messageDialog?.dismiss()
@@ -413,6 +430,8 @@ class MainActivity : AppCompatActivity() {
                 if (resultCode == Activity.RESULT_OK)
                     prefs.lockModeOn = true
             }
+
+            Constants.REQUEST_CODE_CONFIGURE_WIDGET -> widgetAddFlow.onConfigureResult(resultCode)
 
             Constants.REQUEST_CODE_LAUNCHER_SELECTOR -> {
                 if (resultCode == Activity.RESULT_OK)

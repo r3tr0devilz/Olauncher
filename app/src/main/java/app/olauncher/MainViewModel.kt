@@ -67,6 +67,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val checkForMessages = SingleLiveEvent<Unit?>()
     val resetLauncherLiveData = SingleLiveEvent<Unit?>()
     val goHomePage = SingleLiveEvent<Unit?>()
+    val widgetsChanged = SingleLiveEvent<Unit?>()
 
     // Visible home page relative to the main page (negative = left), kept while the home view is rebuilt
     var homePageOffset = 0
