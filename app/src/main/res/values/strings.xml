@@ -192,10 +192,8 @@
     <string name="add_named_widget">Add %1$s</string>
     <string name="add">Add</string>
     <string name="no_widgets_found">No widgets found</string>
-    <string name="widget_taller">Taller</string>
-    <string name="widget_shorter">Shorter</string>
-    <string name="widget_move_up">Move up</string>
-    <string name="widget_move_down">Move down</string>
+    <string name="done">Done</string>
+    <string name="widget_no_room">Not enough room on this page for this widget</string>
     <string name="widget_move_to_page">Move to page</string>
     <string name="widget_remove">Remove</string>
     <string name="left_page_n">Left page %1$d</string>

@@ -13,14 +13,14 @@ class WidgetStore(context: Context) {
     /** Bumped on every change, so the home screen knows when to redraw. */
     val version: Int get() = prefs.getInt(VERSION, 0)
 
-    fun get(pageKey: String): List<PlacedWidget> = WidgetLayout.decode(prefs.getString(PAGE_PREFIX + pageKey, null))
+    fun get(pageKey: String): List<GridWidget> = WidgetLayout.decode(prefs.getString(PAGE_PREFIX + pageKey, null))
 
-    fun set(pageKey: String, widgets: List<PlacedWidget>) = prefs.edit {
+    fun set(pageKey: String, widgets: List<GridWidget>) = prefs.edit {
         putString(PAGE_PREFIX + pageKey, WidgetLayout.encode(widgets))
         putInt(VERSION, version + 1)
     }
 
-    fun add(pageKey: String, widget: PlacedWidget) = set(pageKey, get(pageKey) + widget)
+    fun add(pageKey: String, widget: GridWidget) = set(pageKey, get(pageKey) + widget)
 
     fun remove(pageKey: String, appWidgetId: Int) = set(pageKey, get(pageKey).filterNot { it.appWidgetId == appWidgetId })
 
@@ -53,13 +53,13 @@ class WidgetStore(context: Context) {
         // Space kept free above and below the widgets on a page (status bar, clock gap, page dots)
         const val PAGE_PADDING_TOP_DP = 72
         const val PAGE_PADDING_BOTTOM_DP = 100
-        const val PAGE_PADDING_HORIZONTAL_DP = 12
+        const val PAGE_PADDING_HORIZONTAL_DP = 6 // plus the gap inside each cell
 
         /** Height available for widgets on a page, in dp. */
         fun pageHeightDp(context: Context): Int {
             val metrics = context.resources.displayMetrics
             val screenDp = (metrics.heightPixels / metrics.density).toInt()
-            return (screenDp - PAGE_PADDING_TOP_DP - PAGE_PADDING_BOTTOM_DP).coerceAtLeast(WidgetLayout.MIN_HEIGHT_DP)
+            return (screenDp - PAGE_PADDING_TOP_DP - PAGE_PADDING_BOTTOM_DP).coerceAtLeast(120)
         }
 
         fun pageWidthDp(context: Context): Int {

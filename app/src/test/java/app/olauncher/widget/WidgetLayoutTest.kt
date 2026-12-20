@@ -8,93 +8,156 @@ import org.junit.Test
 
 class WidgetLayoutTest {
 
-    private val a = PlacedWidget(11, 120)
-    private val b = PlacedWidget(22, 200)
-    private val c = PlacedWidget(33, 80)
+    // 4 x 6 grid of 100 x 120dp cells, about a large phone
+    private val spec = GridSpec(4, 6, 100f, 120f)
+    private val free = SpanLimits(1, 1, 4, 6)
 
     @Test
     fun pageKeysRoundTrip() {
-        assertEquals("L1", WidgetLayout.pageKey(-1))
-        assertEquals("R3", WidgetLayout.pageKey(3))
+        assertEquals("L2", WidgetLayout.pageKey(-2))
+        assertEquals("R1", WidgetLayout.pageKey(1))
         assertNull(WidgetLayout.pageKey(0))
         assertEquals(-2, WidgetLayout.pageOffset("L2"))
-        assertEquals(1, WidgetLayout.pageOffset("R1"))
+        assertEquals(3, WidgetLayout.pageOffset("R3"))
         assertNull(WidgetLayout.pageOffset("X1"))
         assertNull(WidgetLayout.pageOffset("R0"))
-        assertNull(WidgetLayout.pageOffset("R"))
+    }
+
+    @Test
+    fun specFitsRowsToHeight() {
+        // 400dp wide page: 100dp cells, 743dp tall fits 6 rows of about 124dp
+        val s = WidgetLayout.spec(400f, 743f)
+        assertEquals(4, s.columns)
+        assertEquals(6, s.rows)
+        assertEquals(100f, s.cellWidthDp, 0.01f)
+        assertEquals(743f / 6, s.cellHeightDp, 0.01f)
+        // Very short page still gets the minimum rows
+        assertEquals(WidgetLayout.MIN_ROWS, WidgetLayout.spec(800f, 200f).rows)
     }
 
     @Test
     fun encodeDecodeRoundTrip() {
-        val list = listOf(a, b, c)
-        assertEquals("11:120,22:200,33:80", WidgetLayout.encode(list))
+        val list = listOf(GridWidget(5, 0, 0, 4, 2), GridWidget(9, 1, 2, 2, 3))
         assertEquals(list, WidgetLayout.decode(WidgetLayout.encode(list)))
+        assertEquals(emptyList<GridWidget>(), WidgetLayout.decode(null))
+        assertEquals(emptyList<GridWidget>(), WidgetLayout.decode(""))
     }
 
     @Test
-    fun decodeSkipsBrokenEntriesAndRaisesTinyHeights() {
-        assertEquals(emptyList<PlacedWidget>(), WidgetLayout.decode(null))
-        assertEquals(emptyList<PlacedWidget>(), WidgetLayout.decode(""))
-        assertEquals(listOf(PlacedWidget(5, 60), PlacedWidget(7, 90)), WidgetLayout.decode("5:10,junk,6:,7:90"))
+    fun decodeSkipsJunkAndReadsLegacyHeights() {
+        val decoded = WidgetLayout.decode("junk,3:0:0:2:2,4:1:-1:1:1,6:,7:240")
+        assertEquals(GridWidget(3, 0, 0, 2, 2), decoded[0])
+        // Old "id:height" entry: full width, waiting for a place
+        assertEquals(7, decoded[1].appWidgetId)
+        assertTrue(decoded[1].needsPlacement)
+        assertEquals(4, decoded[1].colSpan)
+        assertEquals(2, decoded[1].rowSpan)
+        assertEquals(2, decoded.size)
     }
 
     @Test
-    fun usedAndFreeHeightCountGaps() {
-        assertEquals(0, WidgetLayout.usedHeightDp(emptyList()))
-        assertEquals(120 + 12 + 200, WidgetLayout.usedHeightDp(listOf(a, b)))
-        assertEquals(600, WidgetLayout.freeHeightDp(emptyList(), 600))
-        assertEquals(600 - 332 - 12, WidgetLayout.freeHeightDp(listOf(a, b), 600))
+    fun cellsForRoundsUpIncludingGap() {
+        assertEquals(1, WidgetLayout.cellsFor(40f, 100f))
+        assertEquals(1, WidgetLayout.cellsFor(88f, 100f))
+        assertEquals(2, WidgetLayout.cellsFor(110f, 100f))
+        assertEquals(4, WidgetLayout.cellsFor(388f, 100f))
+        assertEquals(1, WidgetLayout.cellsFor(0f, 100f))
     }
 
     @Test
-    fun newWidgetGetsNaturalHeightOrShrinksToFit() {
-        assertEquals(150, WidgetLayout.heightForNewWidget(150, emptyList(), 600))
-        assertEquals(WidgetLayout.MAX_DEFAULT_HEIGHT_DP, WidgetLayout.heightForNewWidget(900, emptyList(), 600))
-        assertEquals(WidgetLayout.MIN_HEIGHT_DP, WidgetLayout.heightForNewWidget(20, emptyList(), 600))
-        // 600 - 332 - 12 = 256 free
-        assertEquals(256, WidgetLayout.heightForNewWidget(300, listOf(a, b), 600))
+    fun overlapAndFree() {
+        val a = GridWidget(1, 0, 0, 2, 2)
+        assertTrue(a.overlaps(GridWidget(2, 1, 1, 2, 2)))
+        assertFalse(a.overlaps(GridWidget(2, 2, 0, 2, 2)))
+        assertFalse(a.overlaps(GridWidget(2, 0, 2, 4, 1)))
+        assertFalse(WidgetLayout.isFree(listOf(a), GridWidget(2, 1, 0, 1, 1), spec))
+        assertTrue(WidgetLayout.isFree(listOf(a), GridWidget(2, 2, 0, 2, 2), spec))
+        // Its own old place doesn't block a widget
+        assertTrue(WidgetLayout.isFree(listOf(a), a.copy(col = 1), spec))
+        // Off the grid
+        assertFalse(WidgetLayout.isFree(emptyList(), GridWidget(2, 3, 0, 2, 1), spec))
+        assertFalse(WidgetLayout.isFree(emptyList(), GridWidget(2, 0, 5, 1, 2), spec))
     }
 
     @Test
-    fun fullPageRejectsNewWidget() {
-        assertNull(WidgetLayout.heightForNewWidget(100, listOf(PlacedWidget(1, 550)), 600))
+    fun findSpotScansRowByRow() {
+        val a = GridWidget(1, 0, 0, 4, 2)
+        assertEquals(GridWidget(2, 0, 2, 2, 2), WidgetLayout.findSpot(listOf(a), 2, 2, 2, spec))
+        val b = GridWidget(2, 0, 2, 2, 2)
+        assertEquals(GridWidget(3, 2, 2, 2, 2), WidgetLayout.findSpot(listOf(a, b), 3, 2, 2, spec))
+        assertNull(WidgetLayout.findSpot(emptyList(), 3, 5, 1, spec))
     }
 
     @Test
-    fun moveReordersAndClamps() {
-        val list = listOf(a, b, c)
-        assertEquals(listOf(b, a, c), WidgetLayout.move(list, 11, 1))
-        assertEquals(listOf(a, c, b), WidgetLayout.move(list, 22, 1))
-        assertEquals(list, WidgetLayout.move(list, 11, -1))
-        assertEquals(list, WidgetLayout.move(list, 33, 1))
-        assertEquals(list, WidgetLayout.move(list, 99, 1))
+    fun placeShrinksWhenFull() {
+        val top = GridWidget(1, 0, 0, 4, 5) // one row left
+        val placed = WidgetLayout.place(listOf(top), 2, 4, 3, SpanLimits(2, 1, 4, 6), spec)
+        assertEquals(GridWidget(2, 0, 5, 4, 1), placed)
+        // Can't go below its minimum height
+        assertNull(WidgetLayout.place(listOf(top), 2, 4, 3, SpanLimits(2, 2, 4, 6), spec))
+        // Fits at full size on an empty page
+        assertEquals(GridWidget(2, 0, 0, 4, 3), WidgetLayout.place(emptyList(), 2, 4, 3, free, spec))
+        // Wanted size bigger than the grid is capped
+        assertEquals(GridWidget(2, 0, 0, 4, 6), WidgetLayout.place(emptyList(), 2, 9, 9, free, spec))
     }
 
     @Test
-    fun resizeStaysWithinMinimumAndPage() {
-        val list = listOf(a, b)
-        assertEquals(160, WidgetLayout.resize(list, 11, 40, 600)[0].heightDp)
-        assertEquals(WidgetLayout.MIN_HEIGHT_DP, WidgetLayout.resize(list, 11, -400, 600)[0].heightDp)
-        // Others take 200 + gap 12, so at most 388
-        assertEquals(388, WidgetLayout.resize(list, 11, 1000, 600)[0].heightDp)
-        assertEquals(list, WidgetLayout.resize(list, 99, 40, 600))
+    fun settlePlacesLegacyWidgetsAndKeepsOthers() {
+        val placed = GridWidget(1, 0, 0, 4, 2)
+        val legacy = WidgetLayout.decode("2:240,3:240").map { it }
+        val (shown, unplaced) = WidgetLayout.settle(listOf(placed) + legacy, spec) { free }
+        assertEquals(listOf(1, 2, 3), shown.map { it.appWidgetId })
+        assertEquals(GridWidget(2, 0, 2, 4, 2), shown[1])
+        assertEquals(GridWidget(3, 0, 4, 4, 2), shown[2])
+        assertTrue(unplaced.isEmpty())
     }
 
     @Test
-    fun growAndShrinkChecks() {
-        assertTrue(WidgetLayout.canGrow(listOf(a), 11, 600))
-        assertFalse(WidgetLayout.canGrow(listOf(PlacedWidget(1, 600)), 1, 600))
-        assertTrue(WidgetLayout.canShrink(listOf(a), 11))
-        assertFalse(WidgetLayout.canShrink(listOf(PlacedWidget(1, 60)), 1))
-        assertFalse(WidgetLayout.canShrink(listOf(a), 99))
+    fun settleKeepsWidgetsThatDontFitAside() {
+        val small = GridSpec(4, 3, 100f, 100f)
+        val a = GridWidget(1, 0, 0, 4, 3)
+        val b = GridWidget(2, 0, 3, 4, 3) // below the shorter grid
+        val (shown, unplaced) = WidgetLayout.settle(listOf(a, b), small) { SpanLimits(4, 3, 4, 3) }
+        assertEquals(listOf(a), shown)
+        assertEquals(listOf(b), unplaced)
     }
 
     @Test
-    fun cellSpanFollowsAndroidSizingRule() {
-        assertEquals(1, WidgetLayout.cellSpan(0))
-        assertEquals(1, WidgetLayout.cellSpan(40))
-        assertEquals(2, WidgetLayout.cellSpan(110))
-        assertEquals(4, WidgetLayout.cellSpan(250))
-        assertEquals(5, WidgetLayout.cellSpan(320))
+    fun resizeEdges() {
+        val w = GridWidget(1, 1, 1, 2, 2)
+        assertEquals(GridWidget(1, 1, 1, 3, 2), WidgetLayout.resizeEdge(w, Edge.RIGHT, 1, free, spec))
+        assertEquals(GridWidget(1, 1, 1, 3, 2), WidgetLayout.resizeEdge(w, Edge.RIGHT, 9, free, spec))
+        assertEquals(GridWidget(1, 0, 1, 3, 2), WidgetLayout.resizeEdge(w, Edge.LEFT, -1, free, spec))
+        assertEquals(GridWidget(1, 0, 1, 3, 2), WidgetLayout.resizeEdge(w, Edge.LEFT, -5, free, spec))
+        assertEquals(GridWidget(1, 2, 1, 1, 2), WidgetLayout.resizeEdge(w, Edge.LEFT, 1, free, spec))
+        assertEquals(GridWidget(1, 1, 0, 2, 3), WidgetLayout.resizeEdge(w, Edge.TOP, -3, free, spec))
+        assertEquals(GridWidget(1, 1, 1, 2, 5), WidgetLayout.resizeEdge(w, Edge.BOTTOM, 9, free, spec))
+        // Limits: never smaller than 2 x 2 or larger than 3 wide
+        val limits = SpanLimits(2, 2, 3, 6)
+        assertEquals(w, WidgetLayout.resizeEdge(w, Edge.BOTTOM, -1, limits, spec))
+        assertEquals(w, WidgetLayout.resizeEdge(w, Edge.LEFT, 1, limits, spec))
+        assertEquals(GridWidget(1, 1, 1, 3, 2), WidgetLayout.resizeEdge(w, Edge.RIGHT, 2, limits, spec))
+    }
+
+    @Test
+    fun moveStaysOnGrid() {
+        val w = GridWidget(1, 0, 0, 2, 2)
+        assertEquals(GridWidget(1, 2, 3, 2, 2), WidgetLayout.moveTo(w, 2, 3, spec))
+        assertEquals(GridWidget(1, 2, 4, 2, 2), WidgetLayout.moveTo(w, 7, 9, spec))
+        assertEquals(GridWidget(1, 0, 0, 2, 2), WidgetLayout.moveTo(w, -3, -1, spec))
+    }
+
+    @Test
+    fun roomAndReplace() {
+        assertTrue(WidgetLayout.hasRoom(emptyList(), spec))
+        assertFalse(WidgetLayout.hasRoom(listOf(GridWidget(1, 0, 0, 4, 6)), spec))
+        val list = listOf(GridWidget(1, 0, 0, 1, 1), GridWidget(2, 1, 0, 1, 1))
+        assertEquals(GridWidget(2, 3, 3, 1, 1), WidgetLayout.replace(list, GridWidget(2, 3, 3, 1, 1))[1])
+    }
+
+    @Test
+    fun drawnSizeLeavesGap() {
+        assertEquals(4 * 100f - 12, spec.widthDp(4), 0.01f)
+        assertEquals(3 * 120f - 12, spec.heightDp(3), 0.01f)
     }
 }

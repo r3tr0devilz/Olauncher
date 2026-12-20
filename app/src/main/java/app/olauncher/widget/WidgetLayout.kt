@@ -1,21 +1,53 @@
 package app.olauncher.widget
 
-/** A widget placed on a home page, stacked at full width with its own height. */
-data class PlacedWidget(val appWidgetId: Int, val heightDp: Int)
+import kotlin.math.ceil
 
 /**
- * Pure layout rules for widget pages: storage format, ordering, resizing and how much
- * fits on a page. Kept free of Android classes so it can be unit tested.
+ * A widget on a page's grid: top-left cell and how many cells it covers.
+ * [row] is -1 for a widget saved by an older version that only stored a height;
+ * it gets a place on the grid the next time its page is shown.
+ */
+data class GridWidget(
+    val appWidgetId: Int,
+    val col: Int,
+    val row: Int,
+    val colSpan: Int,
+    val rowSpan: Int,
+) {
+    val needsPlacement get() = row < 0
+    fun overlaps(o: GridWidget): Boolean =
+        col < o.col + o.colSpan && o.col < col + colSpan && row < o.row + o.rowSpan && o.row < row + rowSpan
+}
+
+/** Size of a page's grid: [columns] x [rows] cells, each [cellWidthDp] x [cellHeightDp]. */
+data class GridSpec(val columns: Int, val rows: Int, val cellWidthDp: Float, val cellHeightDp: Float) {
+    /** Size a widget covering the given cells is drawn at, without the gap around it. */
+    fun widthDp(colSpan: Int) = colSpan * cellWidthDp - 2 * WidgetLayout.CELL_GAP_DP
+    fun heightDp(rowSpan: Int) = rowSpan * cellHeightDp - 2 * WidgetLayout.CELL_GAP_DP
+}
+
+/** Smallest and largest number of cells a widget allows, from what its app declares. */
+data class SpanLimits(val minCols: Int, val minRows: Int, val maxCols: Int, val maxRows: Int)
+
+enum class Edge { LEFT, TOP, RIGHT, BOTTOM }
+
+/**
+ * Pure rules for widget pages: page names, storage format and the cell grid
+ * (placing, moving and resizing without overlaps). Free of Android classes so it can
+ * be unit tested.
  *
  * Pages are named by side and distance from the main home page: L1 is the first page on
  * the left, R2 the second page on the right.
  */
 object WidgetLayout {
 
-    const val MIN_HEIGHT_DP = 60
-    const val MAX_DEFAULT_HEIGHT_DP = 400
-    const val RESIZE_STEP_DP = 40
-    const val GAP_DP = 12 // vertical space between stacked widgets
+    const val COLUMNS = 4
+    const val MIN_ROWS = 3
+    const val MAX_ROWS = 8
+    const val CELL_GAP_DP = 6 // space kept free on each side of a widget inside its cells
+
+    // Cells a little taller than wide, like phone launchers use
+    private const val CELL_ASPECT = 1.15f
 
     fun pageKey(offset: Int): String? = when {
         offset < 0 -> "L${-offset}"
@@ -33,67 +65,136 @@ object WidgetLayout {
         }
     }
 
-    // Format: "id:height,id:height"
-    fun encode(widgets: List<PlacedWidget>): String =
-        widgets.joinToString(",") { "${it.appWidgetId}:${it.heightDp}" }
+    /** Grid for a page area of the given size. */
+    fun spec(pageWidthDp: Float, pageHeightDp: Float): GridSpec {
+        val cellWidth = pageWidthDp / COLUMNS
+        val rows = (pageHeightDp / (cellWidth * CELL_ASPECT)).toInt().coerceIn(MIN_ROWS, MAX_ROWS)
+        return GridSpec(COLUMNS, rows, cellWidth, pageHeightDp / rows)
+    }
 
-    fun decode(text: String?): List<PlacedWidget> {
+    // Format: "id:col:row:colSpan:rowSpan,...". Older "id:height" entries decode with row -1.
+    fun encode(widgets: List<GridWidget>): String =
+        widgets.joinToString(",") { "${it.appWidgetId}:${it.col}:${it.row}:${it.colSpan}:${it.rowSpan}" }
+
+    fun decode(text: String?): List<GridWidget> {
         if (text.isNullOrBlank()) return emptyList()
         return text.split(",").mapNotNull { part ->
-            val bits = part.split(":")
-            val id = bits.getOrNull(0)?.trim()?.toIntOrNull() ?: return@mapNotNull null
-            val height = bits.getOrNull(1)?.trim()?.toIntOrNull() ?: return@mapNotNull null
-            PlacedWidget(id, height.coerceAtLeast(MIN_HEIGHT_DP))
+            val bits = part.split(":").map { it.trim().toIntOrNull() }
+            val id = bits.getOrNull(0) ?: return@mapNotNull null
+            when (bits.size) {
+                5 -> {
+                    val (col, row, w, h) = bits.drop(1).map { it ?: return@mapNotNull null }
+                    if (col < 0 || row < 0 || w < 1 || h < 1) null else GridWidget(id, col, row, w, h)
+                }
+
+                2 -> GridWidget(id, 0, -1, COLUMNS, legacyRows(bits[1] ?: return@mapNotNull null))
+                else -> null
+            }
         }
     }
 
-    /** Height taken by the widgets on a page, gaps included. */
-    fun usedHeightDp(widgets: List<PlacedWidget>): Int =
-        widgets.sumOf { it.heightDp } + GAP_DP * (widgets.size - 1).coerceAtLeast(0)
+    // Old full-width widgets: about one row per 120dp of height
+    private fun legacyRows(heightDp: Int) = ((heightDp + 60) / 120).coerceAtLeast(1)
 
-    /** Height still free for one more widget (gap before it already subtracted). */
-    fun freeHeightDp(widgets: List<PlacedWidget>, pageHeightDp: Int): Int {
-        if (widgets.isEmpty()) return pageHeightDp
-        return pageHeightDp - usedHeightDp(widgets) - GAP_DP
-    }
+    /** Cells needed for [sizeDp] when a cell is [cellDp] wide or tall. */
+    fun cellsFor(sizeDp: Float, cellDp: Float): Int =
+        ceil((sizeDp + 2 * CELL_GAP_DP - 0.5f) / cellDp).toInt().coerceAtLeast(1)
 
-    /** Height a new widget gets: its natural height, shrunk to what's free. Null when it doesn't fit. */
-    fun heightForNewWidget(naturalHeightDp: Int, widgets: List<PlacedWidget>, pageHeightDp: Int): Int? {
-        val free = freeHeightDp(widgets, pageHeightDp)
-        if (free < MIN_HEIGHT_DP) return null
-        return naturalHeightDp.coerceIn(MIN_HEIGHT_DP, MAX_DEFAULT_HEIGHT_DP).coerceAtMost(free)
-    }
+    fun inBounds(w: GridWidget, spec: GridSpec): Boolean =
+        w.col >= 0 && w.row >= 0 && w.colSpan >= 1 && w.rowSpan >= 1 &&
+                w.col + w.colSpan <= spec.columns && w.row + w.rowSpan <= spec.rows
 
-    fun move(widgets: List<PlacedWidget>, appWidgetId: Int, by: Int): List<PlacedWidget> {
-        val from = widgets.indexOfFirst { it.appWidgetId == appWidgetId }
-        if (from < 0) return widgets
-        val to = (from + by).coerceIn(0, widgets.size - 1)
-        if (to == from) return widgets
-        return widgets.toMutableList().apply { add(to, removeAt(from)) }
-    }
+    /** True when [candidate] fits on the grid without covering another widget. */
+    fun isFree(widgets: List<GridWidget>, candidate: GridWidget, spec: GridSpec): Boolean =
+        inBounds(candidate, spec) && widgets.none {
+            it.appWidgetId != candidate.appWidgetId && !it.needsPlacement && it.overlaps(candidate)
+        }
 
-    /** Changes a widget's height by [deltaDp], keeping it within the minimum and the page. */
-    fun resize(widgets: List<PlacedWidget>, appWidgetId: Int, deltaDp: Int, pageHeightDp: Int): List<PlacedWidget> {
-        val index = widgets.indexOfFirst { it.appWidgetId == appWidgetId }
-        if (index < 0) return widgets
-        val current = widgets[index]
-        val others = widgets.filterIndexed { i, _ -> i != index }
-        val maxHeight = (pageHeightDp - usedHeightDp(others) - if (others.isEmpty()) 0 else GAP_DP)
-            .coerceAtLeast(MIN_HEIGHT_DP)
-        val newHeight = (current.heightDp + deltaDp).coerceIn(MIN_HEIGHT_DP, maxHeight)
-        if (newHeight == current.heightDp) return widgets
-        return widgets.toMutableList().apply { set(index, current.copy(heightDp = newHeight)) }
+    /** First free spot for a widget of this size, scanning rows top to bottom. */
+    fun findSpot(widgets: List<GridWidget>, id: Int, colSpan: Int, rowSpan: Int, spec: GridSpec): GridWidget? {
+        if (colSpan > spec.columns || rowSpan > spec.rows) return null
+        for (row in 0..spec.rows - rowSpan) for (col in 0..spec.columns - colSpan) {
+            val candidate = GridWidget(id, col, row, colSpan, rowSpan)
+            if (isFree(widgets, candidate, spec)) return candidate
+        }
+        return null
     }
 
     /**
-     * Home screen grid cells a widget of [sizeDp] covers, for the "4 × 2" size labels.
-     * Same rule Android used for widget sizes before apps could declare their cell count.
+     * Places a widget at its wanted size, or the largest smaller size its limits allow
+     * when the page is too full. Null when it doesn't fit at all.
      */
-    fun cellSpan(sizeDp: Int): Int = ((sizeDp + 30) / 70).coerceAtLeast(1)
+    fun place(
+        widgets: List<GridWidget>, id: Int, wantCols: Int, wantRows: Int, limits: SpanLimits, spec: GridSpec,
+    ): GridWidget? {
+        val cols = wantCols.coerceIn(1, spec.columns)
+        val rows = wantRows.coerceIn(1, spec.rows)
+        val minCols = limits.minCols.coerceIn(1, cols)
+        val minRows = limits.minRows.coerceIn(1, rows)
+        // Largest area first, so a widget shrinks as little as it has to
+        val sizes = (minCols..cols).flatMap { c -> (minRows..rows).map { r -> c to r } }
+            .sortedWith(compareByDescending<Pair<Int, Int>> { it.first * it.second }.thenByDescending { it.second })
+        for ((c, r) in sizes) findSpot(widgets, id, c, r, spec)?.let { return it }
+        return null
+    }
 
-    fun canGrow(widgets: List<PlacedWidget>, appWidgetId: Int, pageHeightDp: Int): Boolean =
-        resize(widgets, appWidgetId, 1, pageHeightDp) != widgets
+    /**
+     * Gives every widget saved by an older version, or no longer fitting this grid
+     * (the screen turned, or its size changed), a free place. Widgets with no room are
+     * returned separately: the caller keeps them saved, they just aren't shown on this grid.
+     */
+    fun settle(
+        widgets: List<GridWidget>, spec: GridSpec, limitsFor: (Int) -> SpanLimits,
+    ): Pair<List<GridWidget>, List<GridWidget>> {
+        val placed = widgets.filter { !it.needsPlacement && inBounds(it, spec) }
+            .fold(listOf<GridWidget>()) { acc, w -> if (isFree(acc, w, spec)) acc + w else acc }
+            .toMutableList()
+        val unplaced = mutableListOf<GridWidget>()
+        for (w in widgets) {
+            if (placed.any { it.appWidgetId == w.appWidgetId }) continue
+            val spot = place(placed, w.appWidgetId, w.colSpan, w.rowSpan, limitsFor(w.appWidgetId), spec)
+            if (spot != null) placed += spot else unplaced += w
+        }
+        // Keep the original order so storage doesn't churn
+        val order = widgets.map { it.appWidgetId }
+        return placed.sortedBy { order.indexOf(it.appWidgetId) } to unplaced
+    }
 
-    fun canShrink(widgets: List<PlacedWidget>, appWidgetId: Int): Boolean =
-        widgets.firstOrNull { it.appWidgetId == appWidgetId }?.let { it.heightDp > MIN_HEIGHT_DP } ?: false
+    /**
+     * The widget with one [edge] dragged by [cells] (positive is right or down), kept
+     * inside its limits and the grid. The opposite edge stays put.
+     */
+    fun resizeEdge(w: GridWidget, edge: Edge, cells: Int, limits: SpanLimits, spec: GridSpec): GridWidget {
+        val minC = limits.minCols.coerceIn(1, spec.columns)
+        val maxC = limits.maxCols.coerceIn(minC, spec.columns)
+        val minR = limits.minRows.coerceIn(1, spec.rows)
+        val maxR = limits.maxRows.coerceIn(minR, spec.rows)
+        return when (edge) {
+            Edge.RIGHT -> w.copy(colSpan = (w.colSpan + cells).coerceIn(minC, minOf(maxC, spec.columns - w.col)))
+            Edge.BOTTOM -> w.copy(rowSpan = (w.rowSpan + cells).coerceIn(minR, minOf(maxR, spec.rows - w.row)))
+            Edge.LEFT -> {
+                val right = w.col + w.colSpan
+                val span = (w.colSpan - cells).coerceIn(minC, minOf(maxC, right))
+                w.copy(col = right - span, colSpan = span)
+            }
+
+            Edge.TOP -> {
+                val bottom = w.row + w.rowSpan
+                val span = (w.rowSpan - cells).coerceIn(minR, minOf(maxR, bottom))
+                w.copy(row = bottom - span, rowSpan = span)
+            }
+        }
+    }
+
+    /** The widget moved to a new top-left cell, kept inside the grid. */
+    fun moveTo(w: GridWidget, col: Int, row: Int, spec: GridSpec): GridWidget = w.copy(
+        col = col.coerceIn(0, (spec.columns - w.colSpan).coerceAtLeast(0)),
+        row = row.coerceIn(0, (spec.rows - w.rowSpan).coerceAtLeast(0)),
+    )
+
+    fun replace(widgets: List<GridWidget>, updated: GridWidget): List<GridWidget> =
+        widgets.map { if (it.appWidgetId == updated.appWidgetId) updated else it }
+
+    /** True when at least one more 1 x 1 widget fits. */
+    fun hasRoom(widgets: List<GridWidget>, spec: GridSpec): Boolean = findSpot(widgets, -1, 1, 1, spec) != null
 }

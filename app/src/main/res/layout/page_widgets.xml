@@ -1,16 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- A home page that holds widgets stacked top to bottom at full width.
-     Paddings match WidgetStore.PAGE_PADDING_* so the space check fits what is drawn. -->
+<!-- A home page that holds widgets on a cell grid.
+     Paddings match WidgetStore.PAGE_PADDING_* so the grid fits what is drawn. -->
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent">
 
-    <LinearLayout
-        android:id="@+id/widgetContainer"
+    <app.olauncher.widget.WidgetGridView
+        android:id="@+id/widgetGrid"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:orientation="vertical"
-        android:paddingHorizontal="12dp"
+        android:paddingHorizontal="6dp"
         android:paddingTop="72dp"
         android:paddingBottom="100dp" />
 
@@ -24,6 +23,53 @@
         android:gravity="center"
         android:paddingHorizontal="48dp"
         android:text="@string/widget_page_empty" />
+
+    <!-- Shown while a widget is selected for moving and resizing -->
+    <LinearLayout
+        android:id="@+id/widgetEditBar"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="top|center_horizontal"
+        android:layout_marginTop="26dp"
+        android:background="@drawable/widget_edit_bar_bg"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingHorizontal="6dp"
+        android:visibility="gone">
+
+        <TextView
+            android:id="@+id/widgetEditRemove"
+            style="@style/TextSmallBold"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:background="?android:attr/selectableItemBackground"
+            android:paddingHorizontal="14dp"
+            android:paddingVertical="12dp"
+            android:text="@string/widget_remove"
+            android:textColor="#FFFFFF" />
+
+        <TextView
+            android:id="@+id/widgetEditMove"
+            style="@style/TextSmallBold"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:background="?android:attr/selectableItemBackground"
+            android:paddingHorizontal="14dp"
+            android:paddingVertical="12dp"
+            android:text="@string/widget_move_to_page"
+            android:textColor="#FFFFFF" />
+
+        <TextView
+            android:id="@+id/widgetEditDone"
+            style="@style/TextSmallBold"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:background="?android:attr/selectableItemBackground"
+            android:paddingHorizontal="14dp"
+            android:paddingVertical="12dp"
+            android:text="@string/done"
+            android:textColor="#FFFFFF" />
+    </LinearLayout>
 
     <!-- Moved to the touch point so the page menu opens where the user long pressed -->
     <View

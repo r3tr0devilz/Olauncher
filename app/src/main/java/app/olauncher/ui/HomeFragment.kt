@@ -56,8 +56,10 @@ import app.olauncher.helper.showPopupMenu
 import app.olauncher.helper.showToast
 import app.olauncher.widget.OlWidgetHost
 import app.olauncher.widget.OlWidgetHostView
-import app.olauncher.widget.PlacedWidget
+import app.olauncher.widget.GridWidget
+import app.olauncher.widget.WidgetGridView
 import app.olauncher.widget.WidgetLayout
+import app.olauncher.widget.WidgetSpans
 import app.olauncher.widget.WidgetStore
 import app.olauncher.widget.widgetContext
 import app.olauncher.listener.OnSwipeTouchListener
@@ -229,6 +231,7 @@ class HomeFragment : BaseFragment(), View.OnClickListener, View.OnLongClickListe
             populateDateTime()
         }
         viewModel.goHomePage.observe(viewLifecycleOwner) {
+            stopWidgetEditing()
             viewModel.homePageOffset = null
             _binding?.homePager?.snapTo(homePageIndex + prefs.effectiveHomePage())
         }
@@ -570,6 +573,7 @@ class HomeFragment : BaseFragment(), View.OnClickListener, View.OnLongClickListe
         updatePageIndicator(pager.currentPage)
         // Set after the first snap so the dots don't flash when the home screen opens
         pager.onPageChanged = { page ->
+            stopWidgetEditing()
             viewModel.homePageOffset = page - homePageIndex
             updatePageIndicator(page)
             showPageIndicatorBriefly()
@@ -641,12 +645,26 @@ class HomeFragment : BaseFragment(), View.OnClickListener, View.OnLongClickListe
 
     private fun populateWidgetPage(page: View, pageKey: String) {
         val context = requireContext()
-        val container = page.findViewById<LinearLayout>(R.id.widgetContainer)
+        val grid = page.findViewById<WidgetGridView>(R.id.widgetGrid)
         val hint = page.findViewById<TextView>(R.id.widgetPageHint)
-        container.removeAllViews()
+        grid.stopEditing()
+        grid.removeAllViews()
         val manager = AppWidgetManager.getInstance(context)
         val host = OlWidgetHost.get(context)
-        for (widget in widgetStore.get(pageKey)) {
+        val spec = WidgetSpans.spec(context)
+        grid.spec = spec
+        grid.limitsFor = { id -> WidgetSpans.limits(context, manager.getAppWidgetInfo(id), spec) }
+
+        // Widgets saved by the stacked version get a place on the grid once, here
+        val stored = widgetStore.get(pageKey)
+        val (shown, _) = WidgetLayout.settle(stored, spec, grid.limitsFor)
+        if (stored.any { it.needsPlacement }) {
+            val notShown = stored.filter { s -> shown.none { it.appWidgetId == s.appWidgetId } }
+            widgetStore.set(pageKey, shown + notShown)
+            renderedWidgetVersion = widgetStore.version
+        }
+
+        for (widget in shown) {
             // Missing when the widget's app is uninstalled or briefly unavailable (e.g. updating).
             // Kept in storage so it comes back if the app does.
             val info = manager.getAppWidgetInfo(widget.appWidgetId) ?: continue
@@ -656,35 +674,33 @@ class HomeFragment : BaseFragment(), View.OnClickListener, View.OnLongClickListe
                 e.printStackTrace()
                 continue
             }
-            (view as? OlWidgetHostView)?.onLongPress = { showWidgetMenu(view, pageKey, widget.appWidgetId) }
-            view.layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, widget.heightDp.dpToPx()
-            ).apply {
-                if (container.childCount > 0) topMargin = WidgetLayout.GAP_DP.dpToPx()
-            }
-            updateWidgetSize(view, widget.heightDp)
-            container.addView(view)
+            (view as? OlWidgetHostView)?.onLongPress = { grid.startEditing(widget.appWidgetId) }
+            grid.addWidget(view, widget)
         }
-        hint.isVisible = container.childCount == 0
+        grid.onWidgetSized = { view, w, h -> (view as? AppWidgetHostView)?.let { updateWidgetSize(it, w, h) } }
+        grid.onCommit = { moved ->
+            widgetStore.set(pageKey, WidgetLayout.replace(widgetStore.get(pageKey), moved))
+            renderedWidgetVersion = widgetStore.version
+        }
+        grid.onEditingChanged = { id -> showEditBar(page, pageKey, id) }
+        hint.isVisible = grid.childCount == 0
     }
 
     // Tells the widget how much space it has so it can pick a fitting layout
-    private fun updateWidgetSize(view: AppWidgetHostView, heightDp: Int) {
-        val widthDp = WidgetStore.pageWidthDp(requireContext())
+    private fun updateWidgetSize(view: AppWidgetHostView, widthDp: Float, heightDp: Float) {
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S)
-                view.updateAppWidgetSize(Bundle(), listOf(SizeF(widthDp.toFloat(), heightDp.toFloat())))
+                view.updateAppWidgetSize(Bundle(), listOf(SizeF(widthDp, heightDp)))
             else
                 @Suppress("DEPRECATION")
-                view.updateAppWidgetSize(null, widthDp, heightDp, widthDp, heightDp)
+                view.updateAppWidgetSize(null, widthDp.toInt(), heightDp.toInt(), widthDp.toInt(), heightDp.toInt())
         } catch (e: Exception) {
             e.printStackTrace()
         }
     }
 
     private fun openWidgetPicker(pageKey: String) {
-        val room = WidgetLayout.freeHeightDp(widgetStore.get(pageKey), WidgetStore.pageHeightDp(requireContext()))
-        if (room < WidgetLayout.MIN_HEIGHT_DP) {
+        if (!WidgetLayout.hasRoom(widgetStore.get(pageKey), WidgetSpans.spec(requireContext()))) {
             requireContext().showToast(getString(R.string.widget_page_full))
             return
         }
@@ -704,65 +720,69 @@ class HomeFragment : BaseFragment(), View.OnClickListener, View.OnLongClickListe
         else getString(R.string.right_page_n, offset)
     }
 
-    private fun showWidgetMenu(anchor: View, pageKey: String, appWidgetId: Int) {
+    /** Ends widget editing on every page, e.g. when leaving the home screen. */
+    private fun stopWidgetEditing() {
+        val pager = _binding?.homePager ?: return
+        for (i in 0 until pager.childCount)
+            pager.getChildAt(i).findViewById<WidgetGridView>(R.id.widgetGrid)?.stopEditing()
+    }
+
+    // The bar above a selected widget: Remove, Move to page, Done
+    private fun showEditBar(page: View, pageKey: String, appWidgetId: Int?) {
+        val bar = page.findViewById<View>(R.id.widgetEditBar) ?: return
+        val grid = page.findViewById<WidgetGridView>(R.id.widgetGrid)
+        bar.isVisible = appWidgetId != null
+        if (appWidgetId == null) return
         val context = requireContext()
-        val pageHeight = WidgetStore.pageHeightDp(context)
-        val widgets = widgetStore.get(pageKey)
-        val index = widgets.indexOfFirst { it.appWidgetId == appWidgetId }
-        if (index < 0) return
-        val widget = widgets[index]
+        val manager = AppWidgetManager.getInstance(context)
+        val spec = WidgetSpans.spec(context)
+
         // Other widget pages with room for this widget (it shrinks to fit if needed)
+        val info = manager.getAppWidgetInfo(appWidgetId)
+        val current = widgetStore.get(pageKey).firstOrNull { it.appWidgetId == appWidgetId }
+        fun spotOn(target: String): GridWidget? {
+            current ?: return null
+            val limits = WidgetSpans.limits(context, info, spec)
+            return WidgetLayout.place(widgetStore.get(target), appWidgetId, current.colSpan, current.rowSpan, limits, spec)
+        }
         val otherPages = (1..prefs.homePagesLeft.coerceAtMost(Constants.MAX_PAGES_PER_SIDE)).map { -it }
             .plus((1..prefs.homePagesRight.coerceAtMost(Constants.MAX_PAGES_PER_SIDE)))
             .mapNotNull { WidgetLayout.pageKey(it) }
             .filter { it != pageKey }
-            .filter { WidgetLayout.heightForNewWidget(widget.heightDp, widgetStore.get(it), pageHeight) != null }
 
-        anchor.showPopupMenu(
-            configure = { menu ->
-                if (WidgetLayout.canGrow(widgets, appWidgetId, pageHeight))
-                    menu.add(Menu.NONE, MENU_TALLER, 0, R.string.widget_taller)
-                if (WidgetLayout.canShrink(widgets, appWidgetId))
-                    menu.add(Menu.NONE, MENU_SHORTER, 1, R.string.widget_shorter)
-                if (index > 0) menu.add(Menu.NONE, MENU_UP, 2, R.string.widget_move_up)
-                if (index < widgets.size - 1) menu.add(Menu.NONE, MENU_DOWN, 3, R.string.widget_move_down)
-                if (otherPages.isNotEmpty()) {
-                    val sub = menu.addSubMenu(Menu.NONE, MENU_MOVE_TO, 4, R.string.widget_move_to_page)
-                    otherPages.forEachIndexed { i, key -> sub.add(Menu.NONE, MENU_PAGE_BASE + i, i, pageName(key)) }
+        val move = page.findViewById<View>(R.id.widgetEditMove)
+        move.isVisible = otherPages.isNotEmpty()
+        move.setOnClickListener {
+            move.showPopupMenu(
+                configure = { menu ->
+                    otherPages.forEachIndexed { i, key -> menu.add(Menu.NONE, MENU_PAGE_BASE + i, i, pageName(key)) }
                 }
-                menu.add(Menu.NONE, MENU_REMOVE, 5, R.string.widget_remove)
-            }
-        ) { item ->
-            when (val id = item.itemId) {
-                MENU_TALLER -> widgetStore.set(pageKey, WidgetLayout.resize(widgets, appWidgetId, WidgetLayout.RESIZE_STEP_DP, pageHeight))
-                MENU_SHORTER -> widgetStore.set(pageKey, WidgetLayout.resize(widgets, appWidgetId, -WidgetLayout.RESIZE_STEP_DP, pageHeight))
-                MENU_UP -> widgetStore.set(pageKey, WidgetLayout.move(widgets, appWidgetId, -1))
-                MENU_DOWN -> widgetStore.set(pageKey, WidgetLayout.move(widgets, appWidgetId, 1))
-                MENU_REMOVE -> {
-                    widgetStore.remove(pageKey, appWidgetId)
-                    try {
-                        OlWidgetHost.get(context).deleteAppWidgetId(appWidgetId)
-                    } catch (e: Exception) {
-                        e.printStackTrace()
-                    }
-                }
-
-                MENU_MOVE_TO -> return@showPopupMenu // opens the page list
-                else -> {
-                    val target = otherPages.getOrNull(id - MENU_PAGE_BASE) ?: return@showPopupMenu
-                    val height = WidgetLayout.heightForNewWidget(widget.heightDp, widgetStore.get(target), pageHeight)
-                        ?: return@showPopupMenu
-                    widgetStore.remove(pageKey, appWidgetId)
-                    widgetStore.add(target, PlacedWidget(appWidgetId, height))
-                    val targetOffset = WidgetLayout.pageOffset(target) ?: 0
-                    viewModel.homePageOffset = targetOffset
-                    refreshWidgetPages()
-                    binding.homePager.snapTo(homePageIndex + targetOffset)
+            ) { item ->
+                val target = otherPages.getOrNull(item.itemId - MENU_PAGE_BASE) ?: return@showPopupMenu
+                val spot = spotOn(target) ?: run {
+                    context.showToast(getString(R.string.widget_no_room))
                     return@showPopupMenu
                 }
+                grid.stopEditing()
+                widgetStore.remove(pageKey, appWidgetId)
+                widgetStore.add(target, spot)
+                val targetOffset = WidgetLayout.pageOffset(target) ?: 0
+                viewModel.homePageOffset = targetOffset
+                refreshWidgetPages()
+                binding.homePager.snapTo(homePageIndex + targetOffset)
+            }
+        }
+        page.findViewById<View>(R.id.widgetEditRemove).setOnClickListener {
+            grid.stopEditing()
+            widgetStore.remove(pageKey, appWidgetId)
+            try {
+                OlWidgetHost.get(context).deleteAppWidgetId(appWidgetId)
+            } catch (e: Exception) {
+                e.printStackTrace()
             }
             refreshWidgetPages()
         }
+        page.findViewById<View>(R.id.widgetEditDone).setOnClickListener { grid.stopEditing() }
     }
 
     // Page dots above the bottom edge. The home page shows a small house. Tapping a dot jumps to its page.
@@ -1070,18 +1090,17 @@ class HomeFragment : BaseFragment(), View.OnClickListener, View.OnLongClickListe
         }
     }
 
+    override fun onStop() {
+        stopWidgetEditing()
+        super.onStop()
+    }
+
     override fun onDestroyView() {
         super.onDestroyView()
         _binding = null
     }
 
     private companion object {
-        const val MENU_TALLER = 1
-        const val MENU_SHORTER = 2
-        const val MENU_UP = 3
-        const val MENU_DOWN = 4
-        const val MENU_MOVE_TO = 5
-        const val MENU_REMOVE = 6
         const val MENU_PAGE_BASE = 100
         const val PAGE_DOTS_VISIBLE_MS = 2000L
         const val MENU_ADD_WIDGET = 200

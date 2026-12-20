@@ -8,9 +8,8 @@ import app.olauncher.R
 import app.olauncher.data.Constants
 import app.olauncher.data.Prefs
 import app.olauncher.widget.OlWidgetHost
-import app.olauncher.widget.PlacedWidget
-import app.olauncher.widget.WidgetAddFlow
 import app.olauncher.widget.WidgetLayout
+import app.olauncher.widget.WidgetSpans
 import app.olauncher.widget.WidgetStore
 
 class PinItemActivity : AppCompatActivity() {
@@ -54,11 +53,8 @@ class PinItemActivity : AppCompatActivity() {
             .mapNotNull { WidgetLayout.pageKey(it) }
         if (pageKeys.isEmpty()) return showToast(R.string.no_widget_pages)
 
-        val pageHeight = WidgetStore.pageHeightDp(this)
-        val natural = WidgetAddFlow.naturalHeightDp(this, info)
-        val (pageKey, height) = pageKeys.firstNotNullOfOrNull { key ->
-            WidgetLayout.heightForNewWidget(natural, store.get(key), pageHeight)?.let { key to it }
-        } ?: return showToast(R.string.widget_pages_full)
+        val pageKey = pageKeys.firstOrNull { WidgetSpans.place(this, info, -1, store.get(it)) != null }
+            ?: return showToast(R.string.widget_pages_full)
 
         val host = OlWidgetHost.get(this)
         val id = try {
@@ -73,7 +69,11 @@ class PinItemActivity : AppCompatActivity() {
             runCatching { host.deleteAppWidgetId(id) }
             return showToast(R.string.widget_add_failed)
         }
-        store.add(pageKey, PlacedWidget(id, height))
+        val spot = WidgetSpans.place(this, info, id, store.get(pageKey)) ?: run {
+            runCatching { host.deleteAppWidgetId(id) }
+            return showToast(R.string.widget_pages_full)
+        }
+        store.add(pageKey, spot)
         val offset = WidgetLayout.pageOffset(pageKey) ?: 0
         val pageName = if (offset < 0) getString(R.string.left_page_n, -offset) else getString(R.string.right_page_n, offset)
         showToast(getString(R.string.widget_added_to, pageName))

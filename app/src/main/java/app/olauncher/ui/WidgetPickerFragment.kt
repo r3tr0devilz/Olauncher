@@ -22,6 +22,7 @@ import androidx.lifecycle.lifecycleScope
 import androidx.navigation.fragment.findNavController
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
+import app.olauncher.BuildConfig
 import app.olauncher.MainActivity
 import app.olauncher.R
 import app.olauncher.data.Constants
@@ -29,8 +30,8 @@ import app.olauncher.databinding.FragmentWidgetPickerBinding
 import app.olauncher.helper.dpToPx
 import app.olauncher.helper.getColorFromAttr
 import app.olauncher.widget.OlWidgetHostView
-import app.olauncher.widget.WidgetAddFlow
-import app.olauncher.widget.WidgetLayout
+import app.olauncher.widget.GridSpec
+import app.olauncher.widget.WidgetSpans
 import app.olauncher.widget.WidgetStore
 import app.olauncher.widget.widgetContext
 import kotlinx.coroutines.Dispatchers
@@ -63,13 +64,14 @@ class WidgetPickerFragment : BaseFragment() {
         }
         val context = requireContext()
         val pageWidgets = WidgetStore(context).get(pageKey)
-        val pageHeightDp = WidgetStore.pageHeightDp(context)
+        val spec = WidgetSpans.spec(context)
 
         adapter = WidgetPreviewAdapter(
-            previewHeightDp = { info ->
-                val natural = WidgetAddFlow.naturalHeightDp(context, info)
-                WidgetLayout.heightForNewWidget(natural, pageWidgets, pageHeightDp)
-                    ?: natural.coerceIn(WidgetLayout.MIN_HEIGHT_DP, WidgetLayout.MAX_DEFAULT_HEIGHT_DP)
+            spec = spec,
+            // The cells it will get on this page: its designed size, or smaller if the page is full
+            spans = { info ->
+                WidgetSpans.place(context, info, -1, pageWidgets)?.let { it.colSpan to it.rowSpan }
+                    ?: WidgetSpans.defaultSpans(context, info, spec)
             },
             onPick = { info -> (activity as? MainActivity)?.widgetAddFlow?.start(info, pageKey) },
         )
@@ -110,7 +112,7 @@ class WidgetPickerFragment : BaseFragment() {
                     pkg
                 }
                 val widgets = infos
-                    .map { WidgetEntry(it.loadLabel(pm).orEmpty(), sizeLabel(context, it), it) }
+                    .map { WidgetEntry(it.loadLabel(pm).orEmpty(), sizeLabel(context, it), specsLabel(context, it), it) }
                     .sortedBy { it.label.lowercase() }
                 AppGroup(appName, widgets)
             }
@@ -118,15 +120,32 @@ class WidgetPickerFragment : BaseFragment() {
     }
 
     private fun sizeLabel(context: Context, info: AppWidgetProviderInfo): String {
-        val (w, h) = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
-            info.targetCellWidth > 0 && info.targetCellHeight > 0
-        ) info.targetCellWidth to info.targetCellHeight
-        else {
-            val density = context.resources.displayMetrics.density
-            WidgetLayout.cellSpan((info.minWidth / density).toInt()) to
-                    WidgetLayout.cellSpan((info.minHeight / density).toInt())
-        }
+        val (w, h) = WidgetSpans.defaultSpans(context, info, WidgetSpans.spec(context))
         return "$w × $h"
+    }
+
+    /** What the widget's app declares, shown in the test build to compare sizes. */
+    private fun specsLabel(context: Context, info: AppWidgetProviderInfo): String {
+        val d = context.resources.displayMetrics.density
+        fun dp(px: Int) = (px / d).toInt()
+        val spec = WidgetSpans.spec(context)
+        val limits = WidgetSpans.limits(context, info, spec)
+        val parts = mutableListOf(
+            "min ${dp(info.minWidth)}×${dp(info.minHeight)}dp",
+            "resize-min ${dp(info.minResizeWidth)}×${dp(info.minResizeHeight)}dp",
+        )
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            parts += "target ${info.targetCellWidth}×${info.targetCellHeight}"
+            parts += "resize-max ${dp(info.maxResizeWidth)}×${dp(info.maxResizeHeight)}dp"
+        }
+        val mode = info.resizeMode
+        parts += "resize " + listOfNotNull(
+            "H".takeIf { mode and AppWidgetProviderInfo.RESIZE_HORIZONTAL != 0 },
+            "V".takeIf { mode and AppWidgetProviderInfo.RESIZE_VERTICAL != 0 },
+        ).joinToString("").ifEmpty { "none" }
+        parts += "cells ${limits.minCols}-${limits.maxCols} × ${limits.minRows}-${limits.maxRows}"
+        parts += "grid ${spec.columns}×${spec.rows} of ${spec.cellWidthDp.toInt()}×${spec.cellHeightDp.toInt()}dp"
+        return parts.joinToString(" · ")
     }
 
     private fun buildChips() {
@@ -180,14 +199,16 @@ class WidgetPickerFragment : BaseFragment() {
     }
 
     data class AppGroup(val appName: String, val widgets: List<WidgetEntry>)
-    data class WidgetEntry(val label: String, val size: String, val info: AppWidgetProviderInfo)
+    data class WidgetEntry(val label: String, val size: String, val specs: String, val info: AppWidgetProviderInfo)
 
     private inner class WidgetPreviewAdapter(
-        private val previewHeightDp: (AppWidgetProviderInfo) -> Int,
+        private val spec: GridSpec,
+        private val spans: (AppWidgetProviderInfo) -> Pair<Int, Int>,
         private val onPick: (AppWidgetProviderInfo) -> Unit,
     ) : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
 
         private var items: List<WidgetEntry> = emptyList()
+        private val density = resources.displayMetrics.density
         private val images = HashMap<String, Drawable?>()
 
         fun submit(newItems: List<WidgetEntry>) {
@@ -209,12 +230,22 @@ class WidgetPickerFragment : BaseFragment() {
             val item = holder.itemView
             item.findViewById<TextView>(R.id.widgetLabel).text = entry.label
             item.findViewById<TextView>(R.id.widgetSize).text = entry.size
+            item.findViewById<TextView>(R.id.widgetSpecs).apply {
+                isVisible = BuildConfig.DEBUG
+                text = entry.specs
+            }
             val add = item.findViewById<TextView>(R.id.widgetAdd)
             add.contentDescription = getString(R.string.add_named_widget, entry.label)
             add.setOnClickListener { onPick(entry.info) }
 
             val frame = item.findViewById<FrameLayout>(R.id.widgetPreviewFrame)
-            frame.layoutParams = frame.layoutParams.apply { height = previewHeightDp(entry.info).dpToPx() }
+            // Exactly the size it is drawn at on the page
+            val (cols, rows) = spans(entry.info)
+            frame.layoutParams = (frame.layoutParams as LinearLayout.LayoutParams).apply {
+                width = (spec.widthDp(cols) * density).toInt()
+                height = (spec.heightDp(rows) * density).toInt()
+                gravity = Gravity.CENTER_HORIZONTAL
+            }
             frame.removeAllViews()
             frame.addView(buildPreview(frame.context, entry.info), matchParent())
             // Transparent layer on top: the preview isn't interactive, a tap on it adds the widget

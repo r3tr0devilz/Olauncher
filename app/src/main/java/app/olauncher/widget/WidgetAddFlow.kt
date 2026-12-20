@@ -3,7 +3,6 @@ package app.olauncher.widget
 import android.app.Activity
 import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProviderInfo
-import android.content.Context
 import android.content.Intent
 import android.os.Build
 import androidx.activity.result.contract.ActivityResultContracts
@@ -38,11 +37,8 @@ class WidgetAddFlow(
 
     fun start(provider: AppWidgetProviderInfo, pageKey: String) {
         cancel() // drop any earlier attempt that never finished
-        val fits = WidgetLayout.heightForNewWidget(
-            naturalHeightDp(activity, provider), store.get(pageKey), WidgetStore.pageHeightDp(activity)
-        )
-        if (fits == null) {
-            activity.showToast(activity.getString(R.string.widget_page_full))
+        if (WidgetSpans.place(activity, provider, -1, store.get(pageKey)) == null) {
+            activity.showToast(activity.getString(R.string.widget_no_room))
             return
         }
         val id = try {
@@ -104,10 +100,12 @@ class WidgetAddFlow(
         val page = store.pendingPage
         if (id == -1 || page.isEmpty()) return
         val info = manager.getAppWidgetInfo(id) ?: return fail()
-        val height = WidgetLayout.heightForNewWidget(
-            naturalHeightDp(activity, info), store.get(page), WidgetStore.pageHeightDp(activity)
-        ) ?: WidgetLayout.MIN_HEIGHT_DP
-        store.add(page, PlacedWidget(id, height))
+        val spot = WidgetSpans.place(activity, info, id, store.get(page)) ?: run {
+            cancel()
+            activity.showToast(activity.getString(R.string.widget_no_room))
+            return
+        }
+        store.add(page, spot)
         store.clearPending()
         onAdded(page)
     }
@@ -142,10 +140,6 @@ class WidgetAddFlow(
     }
 
     companion object {
-        /** The height the widget asks for by default, in dp. */
-        fun naturalHeightDp(context: Context, info: AppWidgetProviderInfo): Int =
-            (info.minHeight / context.resources.displayMetrics.density).toInt()
-
         private fun needsConfigure(info: AppWidgetProviderInfo): Boolean {
             if (info.configure == null) return false
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P &&
