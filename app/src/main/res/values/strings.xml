@@ -193,6 +193,8 @@
     <string name="add">Add</string>
     <string name="no_widgets_found">No widgets found</string>
     <string name="done">Done</string>
+    <string name="unstack">Unstack</string>
+    <string name="widgets_stacked">Stacked. Swipe sideways to switch.</string>
     <string name="widget_no_room">Not enough room on this page for this widget</string>
     <string name="widget_move_to_page">Move to page</string>
     <string name="widget_remove">Remove</string>
@@ -207,6 +209,18 @@
     <string name="pages_on_right">Pages on the right</string>
     <string name="edge_swipe_area">Edge swipe area</string>
     <string name="widget_size">Widget size</string>
+    <string name="backup_layout">Back up home screen</string>
+    <string name="restore_layout">Restore home screen</string>
+    <string name="restore">Restore</string>
+    <string name="restore_layout_warning">This replaces your current home screen, widgets and Olauncher settings with the backup. Widgets are added again one by one: Android may ask to allow Olauncher to add widgets, and widgets with a setup screen will show it again.</string>
+    <string name="layout_backed_up">Home screen backed up</string>
+    <string name="layout_backup_failed">Couldn\'t save the backup</string>
+    <string name="layout_backup_invalid">That file isn\'t an Olauncher backup</string>
+    <string name="layout_restored">Home screen restored</string>
+    <plurals name="layout_restored_missing">
+        <item quantity="one">Home screen restored. %d widget couldn\'t be added (its app may not be installed).</item>
+        <item quantity="other">Home screen restored. %d widgets couldn\'t be added (their apps may not be installed).</item>
+    </plurals>
     <string name="percent_n">%1$d%%</string>
     <string name="edge_small">Small</string>
     <string name="edge_medium">Medium</string>

@@ -6,6 +6,9 @@ import kotlin.math.ceil
  * A widget on a page's grid: top-left cell and how many cells it covers.
  * [row] is -1 for a widget saved by an older version that only stored a height;
  * it gets a place on the grid the next time its page is shown.
+ *
+ * A stack holds more widgets in the same place, swiped through sideways: [extraIds]
+ * are the widgets after the first. [appWidgetId] names the stack on the grid.
  */
 data class GridWidget(
     val appWidgetId: Int,
@@ -13,8 +16,11 @@ data class GridWidget(
     val row: Int,
     val colSpan: Int,
     val rowSpan: Int,
+    val extraIds: List<Int> = emptyList(),
 ) {
     val needsPlacement get() = row < 0
+    val isStack get() = extraIds.isNotEmpty()
+    val allIds get() = listOf(appWidgetId) + extraIds
     fun overlaps(o: GridWidget): Boolean =
         col < o.col + o.colSpan && o.col < col + colSpan && row < o.row + o.rowSpan && o.row < row + rowSpan
 }
@@ -72,19 +78,23 @@ object WidgetLayout {
         return GridSpec(COLUMNS, rows, cellWidth, pageHeightDp / rows)
     }
 
-    // Format: "id:col:row:colSpan:rowSpan,...". Older "id:height" entries decode with row -1.
+    // Format: "id:col:row:colSpan:rowSpan,..." where a stack's id is "id|id|id".
+    // Older "id:height" entries decode with row -1.
     fun encode(widgets: List<GridWidget>): String =
-        widgets.joinToString(",") { "${it.appWidgetId}:${it.col}:${it.row}:${it.colSpan}:${it.rowSpan}" }
+        widgets.joinToString(",") { "${it.allIds.joinToString("|")}:${it.col}:${it.row}:${it.colSpan}:${it.rowSpan}" }
 
     fun decode(text: String?): List<GridWidget> {
         if (text.isNullOrBlank()) return emptyList()
         return text.split(",").mapNotNull { part ->
-            val bits = part.split(":").map { it.trim().toIntOrNull() }
-            val id = bits.getOrNull(0) ?: return@mapNotNull null
+            val fields = part.split(":")
+            val ids = fields[0].split("|").map { it.trim().toIntOrNull() ?: return@mapNotNull null }
+            val id = ids.first()
+            val bits = listOf(id) + fields.drop(1).map { it.trim().toIntOrNull() }
             when (bits.size) {
                 5 -> {
                     val (col, row, w, h) = bits.drop(1).map { it ?: return@mapNotNull null }
-                    if (col < 0 || row < 0 || w < 1 || h < 1) null else GridWidget(id, col, row, w, h)
+                    if (col < 0 || row < 0 || w < 1 || h < 1) null
+                    else GridWidget(id, col, row, w, h, ids.drop(1).distinct().filter { it != id })
                 }
 
                 2 -> GridWidget(id, 0, -1, COLUMNS, legacyRows(bits[1] ?: return@mapNotNull null))
@@ -194,6 +204,49 @@ object WidgetLayout {
 
     fun replace(widgets: List<GridWidget>, updated: GridWidget): List<GridWidget> =
         widgets.map { if (it.appWidgetId == updated.appWidgetId) updated else it }
+
+    /** Limits that suit every widget in a stack. */
+    fun intersect(limits: List<SpanLimits>): SpanLimits {
+        if (limits.isEmpty()) return SpanLimits(1, 1, COLUMNS, MAX_ROWS)
+        val minCols = limits.maxOf { it.minCols }
+        val minRows = limits.maxOf { it.minRows }
+        return SpanLimits(
+            minCols, minRows,
+            maxOf(minCols, limits.minOf { it.maxCols }), maxOf(minRows, limits.minOf { it.maxRows }),
+        )
+    }
+
+    /** [movingId]'s widget (or stack) dropped onto [targetId]: joins its stack, at the end. */
+    fun stack(widgets: List<GridWidget>, movingId: Int, targetId: Int): List<GridWidget> {
+        if (movingId == targetId) return widgets
+        val moving = widgets.firstOrNull { it.appWidgetId == movingId } ?: return widgets
+        val target = widgets.firstOrNull { it.appWidgetId == targetId } ?: return widgets
+        val merged = target.copy(extraIds = target.extraIds + moving.allIds)
+        return widgets.filter { it.appWidgetId != movingId }.map { if (it.appWidgetId == targetId) merged else it }
+    }
+
+    /**
+     * Takes widget [id] out of the stack named [stackId]. When the first widget leaves,
+     * the next one names the stack. A stack left with one widget is a plain widget again.
+     */
+    fun removeFromStack(widgets: List<GridWidget>, stackId: Int, id: Int): List<GridWidget> = widgets.map { w ->
+        if (w.appWidgetId != stackId || id !in w.allIds) w
+        else {
+            val rest = w.allIds - id
+            if (rest.isEmpty()) w else w.copy(appWidgetId = rest.first(), extraIds = rest.drop(1))
+        }
+    }
+
+    /**
+     * Takes widget [id] out of its stack and puts it in the first free spot, at the
+     * stack's size or as small as [limits] allow. Null when there is no room.
+     */
+    fun unstack(widgets: List<GridWidget>, stackId: Int, id: Int, limits: SpanLimits, spec: GridSpec): List<GridWidget>? {
+        val stack = widgets.firstOrNull { it.appWidgetId == stackId && id in it.allIds && it.isStack } ?: return null
+        val rest = removeFromStack(widgets, stackId, id)
+        val spot = place(rest, id, stack.colSpan, stack.rowSpan, limits, spec) ?: return null
+        return rest + spot
+    }
 
     /** True when at least one more 1 x 1 widget fits. */
     fun hasRoom(widgets: List<GridWidget>, spec: GridSpec): Boolean = findSpot(widgets, -1, 1, 1, spec) != null

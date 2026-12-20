@@ -160,4 +160,49 @@ class WidgetLayoutTest {
         assertEquals(4 * 100f - 12, spec.widthDp(4), 0.01f)
         assertEquals(3 * 120f - 12, spec.heightDp(3), 0.01f)
     }
+
+    @Test
+    fun stacksEncodeAndDecode() {
+        val stack = GridWidget(5, 0, 1, 4, 2, listOf(8, 9))
+        assertEquals("5|8|9:0:1:4:2", WidgetLayout.encode(listOf(stack)))
+        assertEquals(listOf(stack), WidgetLayout.decode("5|8|9:0:1:4:2"))
+        assertEquals(listOf(5, 8, 9), stack.allIds)
+        // Repeated ids are dropped, a bad id drops the entry
+        assertEquals(listOf(8), WidgetLayout.decode("5|8|5|8:0:0:1:1")[0].extraIds)
+        assertTrue(WidgetLayout.decode("5|x:0:0:1:1").isEmpty())
+    }
+
+    @Test
+    fun droppingOntoAWidgetMakesAStack() {
+        val a = GridWidget(1, 0, 0, 4, 2)
+        val b = GridWidget(2, 0, 2, 2, 2, listOf(3))
+        val result = WidgetLayout.stack(listOf(a, b), 2, 1)
+        assertEquals(listOf(GridWidget(1, 0, 0, 4, 2, listOf(2, 3))), result)
+        assertEquals(listOf(a, b), WidgetLayout.stack(listOf(a, b), 1, 1))
+    }
+
+    @Test
+    fun leavingAStack() {
+        val stack = GridWidget(1, 0, 0, 4, 2, listOf(2, 3))
+        // First widget leaves: the next one names the stack
+        assertEquals(GridWidget(2, 0, 0, 4, 2, listOf(3)), WidgetLayout.removeFromStack(listOf(stack), 1, 1)[0])
+        assertEquals(GridWidget(1, 0, 0, 4, 2, listOf(3)), WidgetLayout.removeFromStack(listOf(stack), 1, 2)[0])
+        // Unstack puts it in the first free spot at the stack's size
+        val out = WidgetLayout.unstack(listOf(stack), 1, 3, free, spec)!!
+        assertEquals(GridWidget(1, 0, 0, 4, 2, listOf(2)), out[0])
+        assertEquals(GridWidget(3, 0, 2, 4, 2), out[1])
+        // No room
+        val full = GridWidget(1, 0, 0, 4, 6, listOf(2))
+        assertNull(WidgetLayout.unstack(listOf(full), 1, 2, free, spec))
+        // Not a stack
+        assertNull(WidgetLayout.unstack(listOf(GridWidget(1, 0, 0, 1, 1)), 1, 1, free, spec))
+    }
+
+    @Test
+    fun stackLimitsSuitEveryWidget() {
+        val l = WidgetLayout.intersect(listOf(SpanLimits(2, 1, 4, 3), SpanLimits(3, 2, 4, 6)))
+        assertEquals(SpanLimits(3, 2, 4, 3), l)
+        // Clashing limits never give a max below the min
+        assertEquals(SpanLimits(4, 2, 4, 2), WidgetLayout.intersect(listOf(SpanLimits(4, 2, 4, 2), SpanLimits(1, 1, 2, 1))))
+    }
 }

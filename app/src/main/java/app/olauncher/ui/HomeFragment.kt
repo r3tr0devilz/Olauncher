@@ -60,6 +60,7 @@ import app.olauncher.widget.GridWidget
 import app.olauncher.widget.WidgetGridView
 import app.olauncher.widget.WidgetLayout
 import app.olauncher.widget.WidgetSpans
+import app.olauncher.widget.WidgetStackView
 import app.olauncher.widget.WidgetStore
 import app.olauncher.widget.widgetContext
 import app.olauncher.listener.OnSwipeTouchListener
@@ -654,10 +655,14 @@ class HomeFragment : BaseFragment(), View.OnClickListener, View.OnLongClickListe
         val spec = WidgetSpans.spec(context)
         grid.spec = spec
         grid.widgetScale = prefs.widgetScale / 100f
-        grid.limitsFor = { id -> WidgetSpans.limits(context, manager.getAppWidgetInfo(id), spec) }
+        val stored = widgetStore.get(pageKey)
+        // A stack can only take sizes every widget in it allows
+        grid.limitsFor = { id ->
+            val ids = (grid.widgets() + stored).firstOrNull { it.appWidgetId == id }?.allIds ?: listOf(id)
+            WidgetLayout.intersect(ids.map { WidgetSpans.limits(context, manager.getAppWidgetInfo(it), spec) })
+        }
 
         // Widgets saved by the stacked version get a place on the grid once, here
-        val stored = widgetStore.get(pageKey)
         val (shown, _) = WidgetLayout.settle(stored, spec, grid.limitsFor)
         if (stored.any { it.needsPlacement }) {
             val notShown = stored.filter { s -> shown.none { it.appWidgetId == s.appWidgetId } }
@@ -665,20 +670,54 @@ class HomeFragment : BaseFragment(), View.OnClickListener, View.OnLongClickListe
             renderedWidgetVersion = widgetStore.version
         }
 
-        for (widget in shown) {
+        fun createWidgetView(id: Int, onLongPress: () -> Unit): View? {
             // Missing when the widget's app is uninstalled or briefly unavailable (e.g. updating).
             // Kept in storage so it comes back if the app does.
-            val info = manager.getAppWidgetInfo(widget.appWidgetId) ?: continue
-            val view = try {
-                host.createView(context.widgetContext(), widget.appWidgetId, info)
+            val info = manager.getAppWidgetInfo(id) ?: return null
+            return try {
+                host.createView(context.widgetContext(), id, info).apply {
+                    setTag(R.id.widgetId, id)
+                    (this as? OlWidgetHostView)?.onLongPress = onLongPress
+                }
             } catch (e: Exception) {
                 e.printStackTrace()
+                null
+            }
+        }
+
+        for (widget in shown) {
+            if (!widget.isStack) {
+                createWidgetView(widget.appWidgetId) { grid.startEditing(widget.appWidgetId) }
+                    ?.let { grid.addWidget(it, widget) }
                 continue
             }
-            (view as? OlWidgetHostView)?.onLongPress = { grid.startEditing(widget.appWidgetId) }
-            grid.addWidget(view, widget)
+            val stack = WidgetStackView(context)
+            val pager = binding.homePager
+            stack.claimTouch = { pager.lastDownZone == EdgeZones.Zone.CENTER }
+            for (id in widget.allIds) createWidgetView(id) {
+                // The stack held the touch back from the grid; hand it over so the widget can be dragged
+                stack.parent?.requestDisallowInterceptTouchEvent(false)
+                grid.startEditing(widget.appWidgetId)
+            }?.let { stack.addWidget(it) }
+            if (stack.count == 0) continue
+            stack.showIndex(widgetStore.stackIndex(widget.appWidgetId))
+            stack.onIndexChanged = { widgetStore.setStackIndex(widget.appWidgetId, it) }
+            grid.addWidget(stack, widget)
         }
-        grid.onWidgetSized = { view, w, h -> (view as? AppWidgetHostView)?.let { updateWidgetSize(it, w, h) } }
+        grid.onWidgetSized = { view, w, h ->
+            when (view) {
+                is WidgetStackView -> (0 until view.count).forEach { i ->
+                    (view.widgetAt(i) as? AppWidgetHostView)?.let { updateWidgetSize(it, w, h) }
+                }
+
+                is AppWidgetHostView -> updateWidgetSize(view, w, h)
+            }
+        }
+        grid.onStack = { movingId, targetId ->
+            widgetStore.set(pageKey, WidgetLayout.stack(widgetStore.get(pageKey), movingId, targetId))
+            refreshWidgetPages()
+            requireContext().showToast(getString(R.string.widgets_stacked))
+        }
         grid.onCommit = { moved ->
             widgetStore.set(pageKey, WidgetLayout.replace(widgetStore.get(pageKey), moved))
             renderedWidgetVersion = widgetStore.version
@@ -739,11 +778,10 @@ class HomeFragment : BaseFragment(), View.OnClickListener, View.OnLongClickListe
         val spec = WidgetSpans.spec(context)
 
         // Other widget pages with room for this widget (it shrinks to fit if needed)
-        val info = manager.getAppWidgetInfo(appWidgetId)
         val current = widgetStore.get(pageKey).firstOrNull { it.appWidgetId == appWidgetId }
         fun spotOn(target: String): GridWidget? {
             current ?: return null
-            val limits = WidgetSpans.limits(context, info, spec)
+            val limits = WidgetLayout.intersect(current.allIds.map { WidgetSpans.limits(context, manager.getAppWidgetInfo(it), spec) })
             return WidgetLayout.place(widgetStore.get(target), appWidgetId, current.colSpan, current.rowSpan, limits, spec)
         }
         val otherPages = (1..prefs.homePagesLeft.coerceAtMost(Constants.MAX_PAGES_PER_SIDE)).map { -it }
@@ -766,21 +804,43 @@ class HomeFragment : BaseFragment(), View.OnClickListener, View.OnLongClickListe
                 }
                 grid.stopEditing()
                 widgetStore.remove(pageKey, appWidgetId)
-                widgetStore.add(target, spot)
+                widgetStore.add(target, spot.copy(extraIds = current?.extraIds ?: emptyList()))
                 val targetOffset = WidgetLayout.pageOffset(target) ?: 0
                 viewModel.homePageOffset = targetOffset
                 refreshWidgetPages()
                 binding.homePager.snapTo(homePageIndex + targetOffset)
             }
         }
+        // In a stack, Remove and Unstack act on the widget showing right now
+        fun shownId(): Int {
+            val stack = grid.viewFor(appWidgetId) as? WidgetStackView ?: return appWidgetId
+            return stack.widgetAt(stack.index)?.getTag(R.id.widgetId) as? Int ?: appWidgetId
+        }
         page.findViewById<View>(R.id.widgetEditRemove).setOnClickListener {
+            val id = shownId()
             grid.stopEditing()
-            widgetStore.remove(pageKey, appWidgetId)
+            val widgets = widgetStore.get(pageKey)
+            val entry = widgets.firstOrNull { it.appWidgetId == appWidgetId }
+            if (entry?.isStack == true) widgetStore.set(pageKey, WidgetLayout.removeFromStack(widgets, appWidgetId, id))
+            else widgetStore.remove(pageKey, appWidgetId)
             try {
-                OlWidgetHost.get(context).deleteAppWidgetId(appWidgetId)
+                OlWidgetHost.get(context).deleteAppWidgetId(id)
             } catch (e: Exception) {
                 e.printStackTrace()
             }
+            refreshWidgetPages()
+        }
+        val unstack = page.findViewById<View>(R.id.widgetEditUnstack)
+        unstack.isVisible = current?.isStack == true
+        unstack.setOnClickListener {
+            val id = shownId()
+            val limits = WidgetSpans.limits(context, manager.getAppWidgetInfo(id), spec)
+            val updated = WidgetLayout.unstack(widgetStore.get(pageKey), appWidgetId, id, limits, spec) ?: run {
+                context.showToast(getString(R.string.widget_no_room))
+                return@setOnClickListener
+            }
+            grid.stopEditing()
+            widgetStore.set(pageKey, updated)
             refreshWidgetPages()
         }
         page.findViewById<View>(R.id.widgetEditDone).setOnClickListener { grid.stopEditing() }

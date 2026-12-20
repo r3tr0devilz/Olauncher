@@ -2,4 +2,6 @@
 <resources>
     <!-- Last size a widget was told it has, kept on its view -->
     <item name="widgetGridSize" type="id" />
+    <!-- The widget id a widget view shows -->
+    <item name="widgetId" type="id" />
 </resources>

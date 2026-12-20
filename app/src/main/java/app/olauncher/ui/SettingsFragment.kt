@@ -1,5 +1,8 @@
 package app.olauncher.ui
 
+import app.olauncher.widget.LayoutBackup
+import app.olauncher.MainActivity
+import androidx.activity.result.contract.ActivityResultContracts
 import android.app.admin.DevicePolicyManager
 import android.content.ComponentName
 import android.content.Context
@@ -128,6 +131,8 @@ class SettingsFragment : BaseFragment(), View.OnClickListener, View.OnLongClickL
             R.id.homePagesRight -> showPagesMenu(view, isLeft = false)
             R.id.edgeStripSize -> showEdgeStripMenu(view)
             R.id.widgetScale -> showWidgetScaleMenu(view)
+            R.id.backupLayout -> backupLauncher.launch("olauncher-layout-${java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(java.util.Date())}.json")
+            R.id.restoreLayout -> restoreLauncher.launch(arrayOf("application/json", "text/plain", "application/octet-stream"))
             R.id.homeDefaultPage -> showHomeDefaultPageMenu(view)
 
             R.id.aboutOlauncher -> {
@@ -198,6 +203,8 @@ class SettingsFragment : BaseFragment(), View.OnClickListener, View.OnLongClickL
         binding.homePagesRight.setOnClickListener(this)
         binding.edgeStripSize.setOnClickListener(this)
         binding.widgetScale.setOnClickListener(this)
+        binding.backupLayout.setOnClickListener(this)
+        binding.restoreLayout.setOnClickListener(this)
         binding.homeDefaultPage.setOnClickListener(this)
         binding.appThemeText.setOnClickListener(this)
         binding.textSizeValue.setOnClickListener(this)
@@ -276,6 +283,41 @@ class SettingsFragment : BaseFragment(), View.OnClickListener, View.OnLongClickL
             prefs.edgeHintShownCount = 0
             populatePages()
         }
+    }
+
+    // Back up and restore: Olauncher's settings plus every widget page, in one file
+    private val backupLauncher = registerForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+        uri ?: return@registerForActivityResult
+        val context = context ?: return@registerForActivityResult
+        val saved = try {
+            context.contentResolver.openOutputStream(uri, "wt")?.use { it.write(LayoutBackup.export(context).toByteArray()) } != null
+        } catch (e: Exception) {
+            e.printStackTrace()
+            false
+        }
+        context.showToast(getString(if (saved) R.string.layout_backed_up else R.string.layout_backup_failed))
+    }
+
+    private val restoreLauncher = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        uri ?: return@registerForActivityResult
+        val context = context ?: return@registerForActivityResult
+        val backup = try {
+            context.contentResolver.openInputStream(uri)?.use { it.readBytes().toString(Charsets.UTF_8) }
+                ?.let { LayoutBackup.parse(it) }
+        } catch (e: Exception) {
+            e.printStackTrace()
+            null
+        }
+        if (backup == null) {
+            context.showToast(getString(R.string.layout_backup_invalid))
+            return@registerForActivityResult
+        }
+        context.createDialog(
+            title = R.string.restore_layout,
+            action = R.string.restore,
+            message = R.string.restore_layout_warning,
+            onAction = { (activity as? MainActivity)?.restoreLayout(backup) },
+        ).showRespectingStatusBar()
     }
 
     private fun showWidgetScaleMenu(anchor: View) {

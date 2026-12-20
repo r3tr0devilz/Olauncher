@@ -27,8 +27,24 @@ class WidgetStore(context: Context) {
     /** Every widget id on any page, including pages that are currently switched off. */
     fun allIds(): Set<Int> = prefs.all.keys
         .filter { it.startsWith(PAGE_PREFIX) }
-        .flatMap { key -> WidgetLayout.decode(prefs.getString(key, null)).map { it.appWidgetId } }
+        .flatMap { key -> WidgetLayout.decode(prefs.getString(key, null)).flatMap { it.allIds } }
         .toSet()
+
+    /** Every saved page key with its widgets, including pages that are switched off. */
+    fun allPages(): Map<String, List<GridWidget>> = prefs.all.keys
+        .filter { it.startsWith(PAGE_PREFIX) }
+        .associate { it.removePrefix(PAGE_PREFIX) to WidgetLayout.decode(prefs.getString(it, null)) }
+        .filterValues { it.isNotEmpty() }
+
+    /** Forgets every page's widgets (their ids must be released separately). */
+    fun clearAll() = prefs.edit {
+        prefs.all.keys.filter { it.startsWith(PAGE_PREFIX) || it.startsWith(STACK_PREFIX) }.forEach { remove(it) }
+        putInt(VERSION, version + 1)
+    }
+
+    /** Which widget of a stack was showing last, so it comes back the same way. */
+    fun stackIndex(stackId: Int): Int = prefs.getInt(STACK_PREFIX + stackId, 0)
+    fun setStackIndex(stackId: Int, index: Int) = prefs.edit { putInt(STACK_PREFIX + stackId, index) }
 
     // A widget being added: kept here so the flow survives the launcher restarting meanwhile
     var pendingId: Int
@@ -46,6 +62,7 @@ class WidgetStore(context: Context) {
 
     companion object {
         private const val PAGE_PREFIX = "PAGE_"
+        private const val STACK_PREFIX = "STACK_"
         private const val VERSION = "VERSION"
         private const val PENDING_ID = "PENDING_ID"
         private const val PENDING_PAGE = "PENDING_PAGE"

@@ -50,6 +50,9 @@ class WidgetGridView @JvmOverloads constructor(
     /** A widget was moved or resized to a free place. */
     var onCommit: ((GridWidget) -> Unit)? = null
 
+    /** A widget (or stack) was dropped onto another widget: stack them. */
+    var onStack: ((movingId: Int, targetId: Int) -> Unit)? = null
+
     /** Editing started for a widget id, or ended (null). */
     var onEditingChanged: ((Int?) -> Unit)? = null
 
@@ -76,6 +79,7 @@ class WidgetGridView @JvmOverloads constructor(
     private var downY = 0f
     private var moved = false
     private var candidate: GridWidget? = null
+    private var stackTarget: GridWidget? = null
 
     init {
         setWillNotDraw(false)
@@ -86,7 +90,7 @@ class WidgetGridView @JvmOverloads constructor(
 
     fun widgets(): List<GridWidget> = (0 until childCount).mapNotNull { (getChildAt(it).layoutParams as? LayoutParams)?.widget }
 
-    private fun viewFor(id: Int): View? =
+    fun viewFor(id: Int): View? =
         (0 until childCount).map { getChildAt(it) }.firstOrNull { (it.layoutParams as? LayoutParams)?.widget?.appWidgetId == id }
 
     private fun widgetFor(id: Int?): GridWidget? = id?.let { i -> widgets().firstOrNull { it.appWidgetId == i } }
@@ -106,6 +110,7 @@ class WidgetGridView @JvmOverloads constructor(
         editingId = null
         mode = Mode.NONE
         candidate = null
+        stackTarget = null
         onEditingChanged?.invoke(null)
         invalidate()
     }
@@ -206,7 +211,15 @@ class WidgetGridView @JvmOverloads constructor(
                 rectFor(GridWidget(-1, col, row, 1, 1), tmp)
                 canvas.drawRoundRect(tmp, cornerRadius / 2, cornerRadius / 2, cellPaint)
             }
-            candidate?.takeIf { moved && it != selected }?.let { c ->
+            stackTarget?.let { t ->
+                // Dropping here stacks the two widgets
+                dropPaint.color = Color.argb(70, 255, 255, 255)
+                rectFor(t, tmp)
+                tmp.inset(-gapPx / 2, -gapPx / 2)
+                canvas.drawRoundRect(tmp, cornerRadius, cornerRadius, dropPaint)
+                canvas.drawRoundRect(tmp, cornerRadius, cornerRadius, framePaint)
+            }
+            candidate?.takeIf { moved && it != selected && stackTarget == null }?.let { c ->
                 val free = WidgetLayout.isFree(widgets(), c, spec)
                 dropPaint.color = if (free) Color.argb(60, 255, 255, 255) else Color.argb(70, 255, 60, 60)
                 canvas.drawRoundRect(rectFor(c, tmp), cornerRadius, cornerRadius, dropPaint)
@@ -277,6 +290,7 @@ class WidgetGridView @JvmOverloads constructor(
         downY = y
         moved = false
         candidate = null
+        stackTarget = null
         var selected = widgetFor(editingId) ?: return
         rectFor(selected, tmp)
         tmp.inset(-gapPx / 2, -gapPx / 2)
@@ -314,6 +328,18 @@ class WidgetGridView @JvmOverloads constructor(
         val next = when (mode) {
             Mode.MOVE -> {
                 viewFor(selected.appWidgetId)?.apply { translationX = dx; translationY = dy }
+                // Finger over the middle of another widget: offer to stack onto it
+                val fx = downX + dx
+                val fy = downY + dy
+                val target = widgets().firstOrNull { w ->
+                    w.appWidgetId != selected.appWidgetId && rectFor(w).apply {
+                        inset(width() * 0.2f, height() * 0.2f)
+                    }.contains(fx, fy)
+                }
+                if (target != stackTarget) {
+                    if (target != null) performHapticFeedback(TICK)
+                    stackTarget = target
+                }
                 WidgetLayout.moveTo(selected, selected.col + (dx / cellW).roundToInt(), selected.row + (dy / cellH).roundToInt(), spec)
             }
 
@@ -328,7 +354,7 @@ class WidgetGridView @JvmOverloads constructor(
             else -> return
         }
         if (next != candidate) {
-            if (candidate != null || next != selected) performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+            if (stackTarget == null && (candidate != null || next != selected)) performHapticFeedback(TICK)
             candidate = next
         }
         invalidate()
@@ -337,10 +363,17 @@ class WidgetGridView @JvmOverloads constructor(
     private fun endGesture(commit: Boolean) {
         val selected = widgetFor(editingId)
         val target = candidate
+        val stackOnto = stackTarget
         viewFor(selected?.appWidgetId ?: -1)?.apply { translationX = 0f; translationY = 0f; alpha = 1f }
         val wasOutsideTap = mode == Mode.OUTSIDE
         mode = Mode.NONE
         candidate = null
+        stackTarget = null
+        if (commit && selected != null && stackOnto != null) {
+            onStack?.invoke(selected.appWidgetId, stackOnto.appWidgetId)
+            invalidate()
+            return
+        }
         if (wasOutsideTap && commit) {
             stopEditing()
             return
@@ -350,6 +383,13 @@ class WidgetGridView @JvmOverloads constructor(
             onCommit?.invoke(target)
         }
         invalidate()
+    }
+
+    companion object {
+        /** Tick felt when something snaps into place. */
+        val TICK: Int =
+            if (android.os.Build.VERSION.SDK_INT >= 34) HapticFeedbackConstants.SEGMENT_TICK
+            else HapticFeedbackConstants.KEYBOARD_TAP
     }
 
     override fun onDetachedFromWindow() {

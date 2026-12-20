@@ -45,6 +45,8 @@ import app.olauncher.helper.showLauncherSelector
 import app.olauncher.helper.showMessageDialog
 import app.olauncher.helper.showToast
 import app.olauncher.widget.OlWidgetHost
+import app.olauncher.widget.LayoutBackup
+import app.olauncher.widget.LayoutRestore
 import app.olauncher.widget.WidgetAddFlow
 import app.olauncher.widget.WidgetLayout
 import kotlinx.coroutines.Job
@@ -358,6 +360,18 @@ class MainActivity : AppCompatActivity() {
     }
 
     // Show the page the new widget landed on
+    /** Replaces the home screen with a backed-up one (see LayoutRestore). */
+    fun restoreLayout(backup: LayoutBackup.Backup) {
+        LayoutRestore(this, widgetAddFlow) { missing ->
+            showToast(
+                if (missing == 0) getString(R.string.layout_restored)
+                else resources.getQuantityString(R.plurals.layout_restored_missing, missing, missing)
+            )
+            viewModel.homePageOffset = null
+            recreate() // apply the restored settings everywhere
+        }.run(backup)
+    }
+
     private fun onWidgetAdded(pageKey: String) {
         viewModel.homePageOffset = WidgetLayout.pageOffset(pageKey) ?: 0
         if (navController.currentDestination?.id != R.id.mainFragment)
