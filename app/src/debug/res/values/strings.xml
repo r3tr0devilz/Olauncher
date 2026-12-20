@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Distinguishes the sideloaded test build from the Play Store app -->
+    <string name="app_name" translatable="false">Olauncher Dev</string>
+</resources>

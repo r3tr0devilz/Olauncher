@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Debug (sideloaded test) build only.
+     Play Protect blocks sideloaded apps that declare an accessibility service, so the
+     test build leaves it out and double-tap to lock uses device admin instead. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <application>
+        <service
+            android:name=".helper.MyAccessibilityService"
+            tools:node="remove" />
+    </application>
+</manifest>

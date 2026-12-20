@@ -162,7 +162,7 @@ class SettingsFragment : BaseFragment(), View.OnClickListener, View.OnLongClickL
             R.id.appThemeText -> showAppThemeMenu(view, showSystem = true)
             R.id.swipeLeftApp -> toggleSwipeLeft()
             R.id.swipeRightApp -> toggleSwipeRight()
-            R.id.toggleLock -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            R.id.toggleLock -> if (BuildConfig.LOCK_VIA_ACCESSIBILITY && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                 // Turning the service off needs no disclosure, turning it on does
                 if (isAccessServiceEnabled(requireContext()))
                     startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
@@ -436,7 +436,7 @@ class SettingsFragment : BaseFragment(), View.OnClickListener, View.OnLongClickL
 
     private fun checkAdminPermission() {
         val isAdmin: Boolean = deviceManager.isAdminActive(componentName)
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P)
+        if (!BuildConfig.LOCK_VIA_ACCESSIBILITY || Build.VERSION.SDK_INT < Build.VERSION_CODES.P)
             prefs.lockModeOn = isAdmin
     }
 
@@ -448,7 +448,7 @@ class SettingsFragment : BaseFragment(), View.OnClickListener, View.OnLongClickL
     }
 
     private fun toggleLockMode() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+        if (BuildConfig.LOCK_VIA_ACCESSIBILITY && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             if (!prefs.lockModeOn && !isAccessServiceEnabled(requireContext())) {
                 showAccessibilityDialog()
                 return
@@ -695,7 +695,7 @@ class SettingsFragment : BaseFragment(), View.OnClickListener, View.OnLongClickL
     // }
 
     private fun populateLockSettings() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+        if (BuildConfig.LOCK_VIA_ACCESSIBILITY && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             binding.toggleLock.text = getString(
                 if (prefs.lockModeOn && isAccessServiceEnabled(requireContext())) R.string.on
                 else R.string.off

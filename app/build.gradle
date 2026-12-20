@@ -40,12 +40,15 @@ android {
             debuggable false
             minifyEnabled true
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+            buildConfigField "boolean", "LOCK_VIA_ACCESSIBILITY", "true"
         }
         debug {
             debuggable true
             minifyEnabled false
             applicationIdSuffix ".debug"
             signingConfig signingConfigs.debug
+            // The debug build has no accessibility service (see src/debug/AndroidManifest.xml)
+            buildConfigField "boolean", "LOCK_VIA_ACCESSIBILITY", "false"
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
         }
     }
