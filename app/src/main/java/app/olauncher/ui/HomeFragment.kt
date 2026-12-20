@@ -13,6 +13,7 @@ import android.os.Build
 import android.os.Bundle
 import android.util.SizeF
 import android.view.Menu
+import android.view.MotionEvent
 import android.view.Gravity
 import android.view.LayoutInflater
 import android.view.View
@@ -226,11 +227,12 @@ class HomeFragment : BaseFragment(), View.OnClickListener, View.OnLongClickListe
             populateDateTime()
         }
         viewModel.goHomePage.observe(viewLifecycleOwner) {
-            _binding?.homePager?.snapTo(homePageIndex)
+            viewModel.homePageOffset = null
+            _binding?.homePager?.snapTo(homePageIndex + prefs.effectiveHomePage())
         }
         viewModel.widgetsChanged.observe(viewLifecycleOwner) {
             refreshWidgetPages()
-            _binding?.homePager?.snapTo(homePageIndex + viewModel.homePageOffset)
+            _binding?.homePager?.snapTo(homePageIndex + (viewModel.homePageOffset ?: prefs.effectiveHomePage()))
         }
         viewModel.screenTimeValue.observe(viewLifecycleOwner) {
             it?.let { binding.tvScreenTime.text = it }
@@ -563,8 +565,9 @@ class HomeFragment : BaseFragment(), View.OnClickListener, View.OnLongClickListe
             viewModel.homePageOffset = page - homePageIndex
             updatePageIndicator(page)
         }
-        // Come back to the page that was open before (e.g. after opening an app)
-        val offset = viewModel.homePageOffset.coerceIn(-left, right)
+        // Come back to the page that was open before (e.g. after opening an app),
+        // otherwise start on the chosen home page
+        val offset = (viewModel.homePageOffset ?: prefs.effectiveHomePage()).coerceIn(-left, right)
         pager.snapTo(homePageIndex + offset, animate = false)
         updatePageIndicator(pager.currentPage)
     }
@@ -573,9 +576,51 @@ class HomeFragment : BaseFragment(), View.OnClickListener, View.OnLongClickListe
         inflater.inflate(R.layout.page_widgets, parent, false).apply {
             tag = pageKey
             // Same gestures as the main page (swipe up for apps, down for notifications),
-            // but a long press on an empty spot adds a widget
-            setOnTouchListener(getSwipeGestureListener(requireContext()) { openWidgetPicker(pageKey) })
+            // but a long press on an empty spot opens the page menu where the finger is
+            val gestures = getSwipeGestureListener(requireContext()) { showPageMenu(this, pageKey) }
+            setOnTouchListener { view, event ->
+                if (event.actionMasked == MotionEvent.ACTION_DOWN) {
+                    findViewById<View>(R.id.widgetMenuAnchor)?.apply {
+                        translationX = event.x
+                        translationY = event.y
+                    }
+                }
+                gestures.onTouch(view, event)
+            }
         }
+
+    private fun showPageMenu(page: View, pageKey: String) {
+        val offset = WidgetLayout.pageOffset(pageKey) ?: return
+        val anchor = page.findViewById<View>(R.id.widgetMenuAnchor) ?: page
+        anchor.showPopupMenu(
+            configure = { menu ->
+                menu.add(Menu.NONE, MENU_ADD_WIDGET, 0, R.string.add_widget)
+                if (prefs.effectiveHomePage() != offset)
+                    menu.add(Menu.NONE, MENU_SET_HOME, 1, R.string.set_as_home_page)
+                menu.add(Menu.NONE, MENU_SETTINGS, 2, R.string.settings)
+            }
+        ) { item ->
+            when (item.itemId) {
+                MENU_ADD_WIDGET -> openWidgetPicker(pageKey)
+                MENU_SET_HOME -> {
+                    prefs.homeDefaultPage = offset
+                    updatePageIndicator(binding.homePager.currentPage)
+                    requireContext().showToast(getString(R.string.home_page_set))
+                }
+
+                MENU_SETTINGS -> openSettings()
+            }
+        }
+    }
+
+    private fun openSettings() {
+        try {
+            findNavController().navigate(R.id.action_mainFragment_to_settingsFragment)
+            viewModel.firstOpen(false)
+        } catch (e: Exception) {
+            e.printStackTrace()
+        }
+    }
 
     private fun refreshWidgetPages() {
         val pager = _binding?.homePager ?: return
@@ -701,9 +746,10 @@ class HomeFragment : BaseFragment(), View.OnClickListener, View.OnLongClickListe
                         ?: return@showPopupMenu
                     widgetStore.remove(pageKey, appWidgetId)
                     widgetStore.add(target, PlacedWidget(appWidgetId, height))
-                    viewModel.homePageOffset = WidgetLayout.pageOffset(target) ?: 0
+                    val targetOffset = WidgetLayout.pageOffset(target) ?: 0
+                    viewModel.homePageOffset = targetOffset
                     refreshWidgetPages()
-                    binding.homePager.snapTo(homePageIndex + viewModel.homePageOffset)
+                    binding.homePager.snapTo(homePageIndex + targetOffset)
                     return@showPopupMenu
                 }
             }
@@ -716,23 +762,24 @@ class HomeFragment : BaseFragment(), View.OnClickListener, View.OnLongClickListe
         val count = binding.homePager.pageCount
         indicator.isVisible = count > 1
         if (count <= 1) return
-        if (indicator.childCount != count) {
-            indicator.removeAllViews()
-            val size = 6.dpToPx()
-            val margin = 4.dpToPx()
-            val color = requireContext().getColorFromAttr(R.attr.primaryColor)
-            repeat(count) {
-                indicator.addView(View(requireContext()).apply {
-                    background = GradientDrawable().apply {
-                        shape = GradientDrawable.OVAL
-                        setColor(color)
-                    }
-                    layoutParams = LinearLayout.LayoutParams(size, size).apply {
-                        marginStart = margin
-                        marginEnd = margin
-                    }
-                })
-            }
+        // The home page's dot is a little larger, like the house marker on stock launchers
+        val homeDot = homePageIndex + prefs.effectiveHomePage()
+        indicator.removeAllViews()
+        val margin = 4.dpToPx()
+        val color = requireContext().getColorFromAttr(R.attr.primaryColor)
+        repeat(count) { i ->
+            val size = (if (i == homeDot) 9 else 6).dpToPx()
+            indicator.addView(View(requireContext()).apply {
+                background = GradientDrawable().apply {
+                    shape = GradientDrawable.OVAL
+                    setColor(color)
+                }
+                layoutParams = LinearLayout.LayoutParams(size, size).apply {
+                    marginStart = margin
+                    marginEnd = margin
+                    gravity = Gravity.CENTER_VERTICAL
+                }
+            })
         }
         for (i in 0 until count)
             indicator.getChildAt(i).alpha = if (i == current) 0.9f else 0.3f
@@ -1001,5 +1048,8 @@ class HomeFragment : BaseFragment(), View.OnClickListener, View.OnLongClickListe
         const val MENU_MOVE_TO = 5
         const val MENU_REMOVE = 6
         const val MENU_PAGE_BASE = 100
+        const val MENU_ADD_WIDGET = 200
+        const val MENU_SET_HOME = 201
+        const val MENU_SETTINGS = 202
     }
 }

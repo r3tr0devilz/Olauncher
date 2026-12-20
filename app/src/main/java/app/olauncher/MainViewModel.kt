@@ -69,8 +69,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val goHomePage = SingleLiveEvent<Unit?>()
     val widgetsChanged = SingleLiveEvent<Unit?>()
 
-    // Visible home page relative to the main page (negative = left), kept while the home view is rebuilt
-    var homePageOffset = 0
+    // Visible home page relative to the apps page (negative = left), kept while the home view is
+    // rebuilt. Null means "the page chosen as home page".
+    var homePageOffset: Int? = null
     // Home button for recents feature disabled
     // val showRecentApps = SingleLiveEvent<Unit?>()
 

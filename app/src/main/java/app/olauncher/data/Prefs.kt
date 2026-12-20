@@ -46,6 +46,7 @@ class Prefs(context: Context) {
     private val HOME_PAGES_RIGHT = "HOME_PAGES_RIGHT"
     private val EDGE_STRIP_DP = "EDGE_STRIP_DP"
     private val EDGE_HINT_SHOWN_COUNT = "EDGE_HINT_SHOWN_COUNT"
+    private val HOME_DEFAULT_PAGE = "HOME_DEFAULT_PAGE"
     // Home button for recents feature disabled
     // private val HOME_BUTTON_SHOW_RECENTS = "HOME_BUTTON_SHOW_RECENTS"
 
@@ -181,6 +182,19 @@ class Prefs(context: Context) {
     var edgeStripDp: Int
         get() = prefs.getInt(EDGE_STRIP_DP, Constants.EdgeStrip.MEDIUM)
         set(value) = prefs.edit { putInt(EDGE_STRIP_DP, value).apply() }
+
+    // Page that Home and Back return to, relative to the apps page (0 = apps page, -1 = left page 1)
+    var homeDefaultPage: Int
+        get() = prefs.getInt(HOME_DEFAULT_PAGE, 0)
+        set(value) = prefs.edit { putInt(HOME_DEFAULT_PAGE, value).apply() }
+
+    /** The chosen home page, or the apps page if the chosen page has been switched off. */
+    fun effectiveHomePage(): Int {
+        val page = homeDefaultPage
+        val left = homePagesLeft.coerceIn(0, Constants.MAX_PAGES_PER_SIDE)
+        val right = homePagesRight.coerceIn(0, Constants.MAX_PAGES_PER_SIDE)
+        return if (page in -left..right) page else 0
+    }
 
     var edgeHintShownCount: Int
         get() = prefs.getInt(EDGE_HINT_SHOWN_COUNT, 0)

@@ -2,7 +2,7 @@
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="?attr/primaryShadeDarkColor"
+    android:background="?attr/primaryColorInverseTrans50"
     android:orientation="vertical">
 
     <TextView
@@ -11,8 +11,35 @@
         android:layout_height="wrap_content"
         android:layout_marginStart="24dp"
         android:layout_marginTop="72dp"
-        android:layout_marginBottom="12dp"
+        android:layout_marginBottom="16dp"
         android:text="@string/add_widget" />
+
+    <!-- One chip per app that has widgets -->
+    <HorizontalScrollView
+        android:id="@+id/widgetPickerChipsScroll"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:clipToPadding="false"
+        android:paddingHorizontal="20dp"
+        android:scrollbars="none">
+
+        <LinearLayout
+            android:id="@+id/widgetPickerChips"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal" />
+    </HorizontalScrollView>
+
+    <TextView
+        android:id="@+id/widgetPickerSubtitle"
+        style="@style/TextSmall"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="24dp"
+        android:layout_marginTop="14dp"
+        android:layout_marginBottom="8dp"
+        android:alpha="0.55"
+        android:text="@string/widget_picker_subtitle" />
 
     <TextView
         android:id="@+id/widgetPickerEmpty"
@@ -28,10 +55,11 @@
         android:id="@+id/widgetPickerList"
         android:layout_width="match_parent"
         android:layout_height="0dp"
-        android:layout_marginBottom="24dp"
         android:layout_weight="1"
         android:clipToPadding="false"
         android:fadingEdgeLength="24dp"
+        android:paddingHorizontal="12dp"
+        android:paddingTop="4dp"
         android:paddingBottom="48dp"
         android:requiresFadingEdge="vertical" />
 </LinearLayout>

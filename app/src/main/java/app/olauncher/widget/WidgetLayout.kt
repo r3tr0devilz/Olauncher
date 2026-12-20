@@ -85,6 +85,12 @@ object WidgetLayout {
         return widgets.toMutableList().apply { set(index, current.copy(heightDp = newHeight)) }
     }
 
+    /**
+     * Home screen grid cells a widget of [sizeDp] covers, for the "4 × 2" size labels.
+     * Same rule Android used for widget sizes before apps could declare their cell count.
+     */
+    fun cellSpan(sizeDp: Int): Int = ((sizeDp + 30) / 70).coerceAtLeast(1)
+
     fun canGrow(widgets: List<PlacedWidget>, appWidgetId: Int, pageHeightDp: Int): Boolean =
         resize(widgets, appWidgetId, 1, pageHeightDp) != widgets
 

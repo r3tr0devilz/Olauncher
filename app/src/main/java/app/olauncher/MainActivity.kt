@@ -192,8 +192,8 @@ class MainActivity : AppCompatActivity() {
         // Home button for recents feature disabled
         // val alreadyHome = navController.currentDestination?.id == R.id.mainFragment
         backToHomeScreen()
-        // Home button always lands on the main home page
-        viewModel.homePageOffset = 0
+        // Home button always lands on the page chosen as home page
+        viewModel.homePageOffset = null
         viewModel.goHomePage.call()
         // if (alreadyHome && isResumed && prefs.homeButtonShowRecents)
         //     viewModel.showRecentApps.call()

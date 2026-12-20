@@ -88,4 +88,13 @@ class WidgetLayoutTest {
         assertFalse(WidgetLayout.canShrink(listOf(PlacedWidget(1, 60)), 1))
         assertFalse(WidgetLayout.canShrink(listOf(a), 99))
     }
+
+    @Test
+    fun cellSpanFollowsAndroidSizingRule() {
+        assertEquals(1, WidgetLayout.cellSpan(0))
+        assertEquals(1, WidgetLayout.cellSpan(40))
+        assertEquals(2, WidgetLayout.cellSpan(110))
+        assertEquals(4, WidgetLayout.cellSpan(250))
+        assertEquals(5, WidgetLayout.cellSpan(320))
+    }
 }

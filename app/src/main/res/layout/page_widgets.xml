@@ -24,4 +24,11 @@
         android:gravity="center"
         android:paddingHorizontal="48dp"
         android:text="@string/widget_page_empty" />
+
+    <!-- Moved to the touch point so the page menu opens where the user long pressed -->
+    <View
+        android:id="@+id/widgetMenuAnchor"
+        android:layout_width="1dp"
+        android:layout_height="1dp"
+        android:importantForAccessibility="no" />
 </FrameLayout>

@@ -127,6 +127,7 @@ class SettingsFragment : BaseFragment(), View.OnClickListener, View.OnLongClickL
             R.id.homePagesLeft -> showPagesMenu(view, isLeft = true)
             R.id.homePagesRight -> showPagesMenu(view, isLeft = false)
             R.id.edgeStripSize -> showEdgeStripMenu(view)
+            R.id.homeDefaultPage -> showHomeDefaultPageMenu(view)
 
             R.id.aboutOlauncher -> {
                 prefs.aboutClicked = true
@@ -195,6 +196,7 @@ class SettingsFragment : BaseFragment(), View.OnClickListener, View.OnLongClickL
         binding.homePagesLeft.setOnClickListener(this)
         binding.homePagesRight.setOnClickListener(this)
         binding.edgeStripSize.setOnClickListener(this)
+        binding.homeDefaultPage.setOnClickListener(this)
         binding.appThemeText.setOnClickListener(this)
         binding.textSizeValue.setOnClickListener(this)
         binding.boldFont.setOnClickListener(this)
@@ -250,7 +252,7 @@ class SettingsFragment : BaseFragment(), View.OnClickListener, View.OnLongClickL
             }
         ) { item ->
             if (isLeft) prefs.homePagesLeft = item.itemId else prefs.homePagesRight = item.itemId
-            viewModel.homePageOffset = 0
+            viewModel.homePageOffset = null
             populatePages()
         }
     }
@@ -274,7 +276,30 @@ class SettingsFragment : BaseFragment(), View.OnClickListener, View.OnLongClickL
         }
     }
 
+    private fun pageLabel(offset: Int): String = when {
+        offset < 0 -> getString(R.string.left_page_n, -offset)
+        offset > 0 -> getString(R.string.right_page_n, offset)
+        else -> getString(R.string.apps_page)
+    }
+
+    private fun showHomeDefaultPageMenu(anchor: View) {
+        val left = prefs.homePagesLeft.coerceIn(0, Constants.MAX_PAGES_PER_SIDE)
+        val right = prefs.homePagesRight.coerceIn(0, Constants.MAX_PAGES_PER_SIDE)
+        val offsets = (-left..right).toList()
+        anchor.showPopupMenu(
+            configure = { menu ->
+                // Item ids are list positions: ids must not be negative
+                offsets.forEachIndexed { i, offset -> menu.add(Menu.NONE, i, i, pageLabel(offset)) }
+            }
+        ) { item ->
+            prefs.homeDefaultPage = offsets[item.itemId]
+            viewModel.homePageOffset = null
+            populatePages()
+        }
+    }
+
     private fun populatePages() {
+        binding.homeDefaultPage.text = pageLabel(prefs.effectiveHomePage())
         binding.homePagesLeft.text = prefs.homePagesLeft.toString()
         binding.homePagesRight.text = prefs.homePagesRight.toString()
         binding.edgeStripSize.text = getString(
