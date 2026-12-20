@@ -597,7 +597,10 @@ class HomeFragment : BaseFragment(), View.OnClickListener, View.OnLongClickListe
     private fun showPageMenu(page: View, pageKey: String) {
         val offset = WidgetLayout.pageOffset(pageKey) ?: return
         val anchor = page.findViewById<View>(R.id.widgetMenuAnchor) ?: page
+        // Open toward the middle of the screen so the menu never runs off an edge
+        val onLeftHalf = anchor.translationX < page.width / 2f
         anchor.showPopupMenu(
+            gravity = if (onLeftHalf) Gravity.LEFT else Gravity.RIGHT,
             configure = { menu ->
                 menu.add(Menu.NONE, MENU_ADD_WIDGET, 0, R.string.add_widget)
                 if (prefs.effectiveHomePage() != offset)
