@@ -181,6 +181,7 @@
     <string name="shortcut_not_found">Shortcut not found</string>
     <string name="unable_to_open_shortcut">Unable to open shortcut</string>
     <string name="widget_page_empty">Long press to add a widget</string>
+    <string name="widget_load_failed">Couldn\'t load this widget</string>
     <string name="set_as_home_page">Set as home page</string>
     <string name="home_page">Home page</string>
     <string name="settings">Settings</string>

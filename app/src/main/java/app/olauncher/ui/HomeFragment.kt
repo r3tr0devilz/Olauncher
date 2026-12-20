@@ -58,6 +58,7 @@ import app.olauncher.widget.OlWidgetHostView
 import app.olauncher.widget.PlacedWidget
 import app.olauncher.widget.WidgetLayout
 import app.olauncher.widget.WidgetStore
+import app.olauncher.widget.widgetContext
 import app.olauncher.listener.OnSwipeTouchListener
 import app.olauncher.listener.ViewSwipeTouchListener
 import java.text.SimpleDateFormat
@@ -643,7 +644,7 @@ class HomeFragment : BaseFragment(), View.OnClickListener, View.OnLongClickListe
             // Kept in storage so it comes back if the app does.
             val info = manager.getAppWidgetInfo(widget.appWidgetId) ?: continue
             val view = try {
-                host.createView(context, widget.appWidgetId, info)
+                host.createView(context.widgetContext(), widget.appWidgetId, info)
             } catch (e: Exception) {
                 e.printStackTrace()
                 continue

@@ -1,6 +1,5 @@
 package app.olauncher.ui
 
-import android.appwidget.AppWidgetHostView
 import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProviderInfo
 import android.content.Context
@@ -29,9 +28,11 @@ import app.olauncher.data.Constants
 import app.olauncher.databinding.FragmentWidgetPickerBinding
 import app.olauncher.helper.dpToPx
 import app.olauncher.helper.getColorFromAttr
+import app.olauncher.widget.OlWidgetHostView
 import app.olauncher.widget.WidgetAddFlow
 import app.olauncher.widget.WidgetLayout
 import app.olauncher.widget.WidgetStore
+import app.olauncher.widget.widgetContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -231,7 +232,7 @@ class WidgetPickerFragment : BaseFragment() {
         private fun buildPreview(context: Context, info: AppWidgetProviderInfo): View {
             livePreview(context, info)?.let { remoteViews ->
                 try {
-                    return AppWidgetHostView(context).apply {
+                    return OlWidgetHostView(context.widgetContext()).apply {
                         setAppWidget(NO_WIDGET_ID, info)
                         setPadding(0, 0, 0, 0)
                         updateAppWidget(remoteViews)

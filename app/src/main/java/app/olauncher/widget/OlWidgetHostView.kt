@@ -2,9 +2,17 @@ package app.olauncher.widget
 
 import android.appwidget.AppWidgetHostView
 import android.content.Context
+import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
+import android.view.Gravity
 import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
+import android.view.View
 import android.view.ViewConfiguration
+import android.widget.LinearLayout
+import android.widget.RemoteViews
+import android.widget.TextView
+import app.olauncher.BuildConfig
 import kotlin.math.abs
 
 /**
@@ -61,6 +69,58 @@ class OlWidgetHostView(context: Context) : AppWidgetHostView(context) {
                     removeCallbacks(longPressRunnable)
 
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> removeCallbacks(longPressRunnable)
+        }
+    }
+
+    private var lastRemoteViews: RemoteViews? = null
+
+    override fun updateAppWidget(remoteViews: RemoteViews?) {
+        lastRemoteViews = remoteViews
+        super.updateAppWidget(remoteViews)
+    }
+
+    /** Shown when the widget's layout can't be loaded. The test build adds the reason. */
+    override fun getErrorView(): View {
+        val density = resources.displayMetrics.density
+        fun dp(v: Int) = (v * density).toInt()
+        return LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setPadding(dp(16), dp(12), dp(16), dp(12))
+            background = GradientDrawable().apply {
+                cornerRadius = dp(20).toFloat()
+                setColor(Color.argb(110, 0, 0, 0))
+            }
+            addView(TextView(context).apply {
+                text = context.getString(app.olauncher.R.string.widget_load_failed)
+                setTextColor(Color.WHITE)
+                textSize = 15f
+                gravity = Gravity.CENTER
+            })
+            if (BuildConfig.DEBUG) failureReason()?.let { reason ->
+                addView(TextView(context).apply {
+                    text = reason
+                    setTextColor(Color.argb(190, 255, 255, 255))
+                    textSize = 11f
+                    gravity = Gravity.CENTER
+                    maxLines = 6
+                    setPadding(0, dp(6), 0, 0)
+                    setTextIsSelectable(false)
+                })
+            }
+        }
+    }
+
+    // Loads the layout again just to catch the error Android swallowed, for diagnosis
+    private fun failureReason(): String? {
+        val views = lastRemoteViews ?: return null
+        return try {
+            views.apply(context, this)
+            null
+        } catch (e: Throwable) {
+            var root: Throwable = e
+            while (root.cause != null && root.cause !== root) root = root.cause!!
+            if (root === e) e.toString() else "${e.javaClass.simpleName}: ${root}"
         }
     }
 
