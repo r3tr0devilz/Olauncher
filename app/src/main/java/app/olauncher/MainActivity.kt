@@ -68,6 +68,10 @@ class MainActivity : AppCompatActivity() {
     lateinit var widgetAddFlow: WidgetAddFlow
         private set
 
+    // A restore adds widgets one after another, through setup screens; restarting the
+    // launcher in between (see restartLauncherOrCheckTheme) would lose the rest
+    private var restoring = false
+
 //    override fun onBackPressed() {
 //        if (navController.currentDestination?.id != R.id.mainFragment)
 //            super.onBackPressed()
@@ -139,7 +143,7 @@ class MainActivity : AppCompatActivity() {
     override fun onStart() {
         super.onStart()
         OlWidgetHost.get(this).startListeningSafely()
-        restartLauncherOrCheckTheme()
+        if (!restoring) restartLauncherOrCheckTheme()
     }
 
     override fun onResume() {
@@ -359,10 +363,11 @@ class MainActivity : AppCompatActivity() {
         requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
     }
 
-    // Show the page the new widget landed on
     /** Replaces the home screen with a backed-up one (see LayoutRestore). */
     fun restoreLayout(backup: LayoutBackup.Backup) {
+        restoring = true
         LayoutRestore(this, widgetAddFlow) { missing ->
+            restoring = false
             showToast(
                 if (missing == 0) getString(R.string.layout_restored)
                 else resources.getQuantityString(R.plurals.layout_restored_missing, missing, missing)
@@ -372,6 +377,7 @@ class MainActivity : AppCompatActivity() {
         }.run(backup)
     }
 
+    // Show the page the new widget landed on
     private fun onWidgetAdded(pageKey: String) {
         viewModel.homePageOffset = WidgetLayout.pageOffset(pageKey) ?: 0
         if (navController.currentDestination?.id != R.id.mainFragment)

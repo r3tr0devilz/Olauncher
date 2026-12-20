@@ -89,11 +89,31 @@ object LayoutBackup {
         null
     }
 
-    /** Replaces Olauncher's settings with the backed-up ones. */
+    /**
+     * Settings that belong to this phone, not to the layout: lock mode needs device admin
+     * granted here, and the timestamps drive this install's own restarts and messages.
+     * A restore keeps the current values of these.
+     */
+    private val DEVICE_KEYS = setOf(
+        "LOCK_MODE", "LAUNCHER_RECREATE_TIMESTAMP", "FIRST_OPEN", "FIRST_OPEN_TIME",
+        "SCREEN_TIME_LAST_UPDATED", "SHARE_SHOWN_TIME",
+    )
+
+    /** Replaces Olauncher's settings with the backed-up ones (see [DEVICE_KEYS]). */
     fun applySettings(context: Context, settings: JSONObject) {
-        context.getSharedPreferences(SETTINGS_FILE, Context.MODE_PRIVATE).edit(commit = true) {
+        val prefs = context.getSharedPreferences(SETTINGS_FILE, Context.MODE_PRIVATE)
+        val kept = prefs.all.filterKeys { it in DEVICE_KEYS }
+        prefs.edit(commit = true) {
             clear()
+            for ((key, value) in kept) when (value) {
+                is Boolean -> putBoolean(key, value)
+                is Int -> putInt(key, value)
+                is Long -> putLong(key, value)
+                is Float -> putFloat(key, value)
+                is String -> putString(key, value)
+            }
             for (key in settings.keys()) {
+                if (key in DEVICE_KEYS) continue
                 val o = settings.optJSONObject(key) ?: continue
                 when (o.optString("type")) {
                     "bool" -> putBoolean(key, o.optBoolean("value"))

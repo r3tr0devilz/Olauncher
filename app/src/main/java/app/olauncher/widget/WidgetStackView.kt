@@ -153,7 +153,15 @@ class WidgetStackView(context: Context) : FrameLayout(context) {
                 dragX = it.animatedValue as Float
                 arrange()
             }
+            var cancelled = false
+            addListener(object : android.animation.AnimatorListenerAdapter() {
+                override fun onAnimationCancel(animation: android.animation.Animator) {
+                    cancelled = true
+                }
+            })
             doOnEnd {
+                // Grabbed while settling: the finger carries on from where it is
+                if (cancelled) return@doOnEnd
                 if (step != 0) {
                     index = Math.floorMod(index + step, childCount)
                     performHapticFeedback(WidgetGridView.TICK)
@@ -180,8 +188,11 @@ class WidgetStackView(context: Context) : FrameLayout(context) {
         postDelayed(hideDots, 1500)
     }
 
+    private var dotsAnimator: ValueAnimator? = null
+
     private fun fadeDots(to: Float) {
-        ValueAnimator.ofFloat(dotsAlpha, to).apply {
+        dotsAnimator?.cancel()
+        dotsAnimator = ValueAnimator.ofFloat(dotsAlpha, to).apply {
             duration = 200
             addUpdateListener {
                 dotsAlpha = it.animatedValue as Float
@@ -215,6 +226,9 @@ class WidgetStackView(context: Context) : FrameLayout(context) {
     override fun onDetachedFromWindow() {
         removeCallbacks(hideDots)
         animator?.cancel()
+        dotsAnimator?.cancel()
+        dragX = 0f
+        dragging = false
         velocity?.recycle()
         velocity = null
         super.onDetachedFromWindow()
