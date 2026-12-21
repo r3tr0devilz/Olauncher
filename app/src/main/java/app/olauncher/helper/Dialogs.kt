@@ -30,10 +30,10 @@ import app.olauncher.databinding.DialogBaseBinding
  * Shows a popup menu hanging off the end edge of this view.
  * [configure] can add or tweak items before the menu is shown.
  *
- * Built on ListPopupWindow rather than PopupMenu: the launcher's window reaches under
- * the navigation bar (FLAG_LAYOUT_NO_LIMITS), so PopupMenu thought it had room down
- * there and long menus ran off the bottom. Here the room is measured without the
- * system bars; a menu that doesn't fit below opens upward, or scrolls.
+ * The launcher's window reaches under the navigation bar (FLAG_LAYOUT_NO_LIMITS), so
+ * PopupMenu thinks it has room down there and long menus run off the bottom. A menu
+ * that fits below is the system PopupMenu as always; a longer one is a ListPopupWindow
+ * sized to the room actually left, opening upward or scrolling.
  */
 fun View.showPopupMenu(
     @MenuRes menuRes: Int = 0,
@@ -41,20 +41,39 @@ fun View.showPopupMenu(
     gravity: Int = Gravity.END,
     onItemClick: (MenuItem) -> Unit,
 ) {
+    val popup = PopupMenu(context, this, gravity)
+    if (menuRes != 0) popup.menuInflater.inflate(menuRes, popup.menu)
+    configure(popup.menu)
+    popup.setOnMenuItemClickListener { item ->
+        onItemClick(item)
+        true
+    }
+    // The system popup menu when it fits below this view, as it always was
+    if (fitsBelow(popup.menu)) return popup.show()
     try {
         showFittedPopupMenu(menuRes, configure, gravity, onItemClick)
     } catch (e: Exception) {
-        // Never let a menu take the launcher down: fall back to the system's popup menu
+        // Never let a menu take the launcher down
         e.printStackTrace()
-        val popup = PopupMenu(context, this, gravity)
-        if (menuRes != 0) popup.menuInflater.inflate(menuRes, popup.menu)
-        configure(popup.menu)
-        popup.setOnMenuItemClickListener { item ->
-            onItemClick(item)
-            true
-        }
         popup.show()
     }
+}
+
+/** Whether a menu with these items fits between this view and the navigation bar. */
+private fun View.fitsBelow(menu: Menu): Boolean = try {
+    val dp = resources.displayMetrics.density
+    val value = TypedValue()
+    val itemHeight = if (context.theme.resolveAttribute(androidx.appcompat.R.attr.dropdownListPreferredItemHeight, value, true))
+        TypedValue.complexToDimensionPixelSize(value.data, resources.displayMetrics) else (48 * dp).toInt()
+    val count = (0 until menu.size()).count { menu.getItem(it).isVisible }
+    val bottomBar = ViewCompat.getRootWindowInsets(this)
+        ?.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.tappableElement())?.bottom ?: 0
+    val location = IntArray(2)
+    getLocationInWindow(location)
+    val below = rootView.height - bottomBar - (24 * dp).toInt() - (location[1] + height)
+    count * itemHeight + (16 * dp).toInt() <= below
+} catch (e: Exception) {
+    true
 }
 
 private fun View.showFittedPopupMenu(
