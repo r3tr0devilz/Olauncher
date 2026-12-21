@@ -40,6 +40,28 @@ fun View.showPopupMenu(
     configure: (Menu) -> Unit = {},
     gravity: Int = Gravity.END,
     onItemClick: (MenuItem) -> Unit,
+) {
+    try {
+        showFittedPopupMenu(menuRes, configure, gravity, onItemClick)
+    } catch (e: Exception) {
+        // Never let a menu take the launcher down: fall back to the system's popup menu
+        e.printStackTrace()
+        val popup = PopupMenu(context, this, gravity)
+        if (menuRes != 0) popup.menuInflater.inflate(menuRes, popup.menu)
+        configure(popup.menu)
+        popup.setOnMenuItemClickListener { item ->
+            onItemClick(item)
+            true
+        }
+        popup.show()
+    }
+}
+
+private fun View.showFittedPopupMenu(
+    @MenuRes menuRes: Int,
+    configure: (Menu) -> Unit,
+    gravity: Int,
+    onItemClick: (MenuItem) -> Unit,
 ): ListPopupWindow {
     // A PopupMenu only to build the items (it is never shown)
     val builder = PopupMenu(context, this)

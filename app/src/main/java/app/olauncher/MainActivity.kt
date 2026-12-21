@@ -44,6 +44,7 @@ import app.olauncher.helper.shareApp
 import app.olauncher.helper.showLauncherSelector
 import app.olauncher.helper.showMessageDialog
 import app.olauncher.helper.showToast
+import app.olauncher.helper.CrashLog
 import app.olauncher.widget.OlWidgetHost
 import app.olauncher.widget.LayoutBackup
 import app.olauncher.widget.LayoutRestore
@@ -85,6 +86,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        CrashLog.install(this)
         prefs = Prefs(this)
         if (isEinkDisplay()) prefs.appTheme = AppCompatDelegate.MODE_NIGHT_NO
         AppCompatDelegate.setDefaultNightMode(prefs.appTheme)
@@ -143,6 +145,7 @@ class MainActivity : AppCompatActivity() {
     override fun onStart() {
         super.onStart()
         OlWidgetHost.get(this).startListeningSafely()
+        CrashLog.showIfAny(this)
         if (!restoring) restartLauncherOrCheckTheme()
     }
 
